@@ -112,6 +112,10 @@ def load_config(config_path: str = None) -> dict:
                  "relay_password": (os.environ.get("PQC_MAIL_PASSWORD")
                                     or raw.get("mail", {}).get("relay_password", ""))},
         "reset": raw.get("reset", {}),
+        # Months of audit log to keep (scheduler daemon); 0 = keep everything.
+        "audit_retention_months": (
+            os.environ.get("PQC_AUDIT_RETENTION_MONTHS")
+            or (raw.get("audit") or {}).get("retention_months", 13)),
     }
 
 

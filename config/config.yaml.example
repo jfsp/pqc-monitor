@@ -135,3 +135,10 @@ reset:
   # "https://pqc-monitor.example.org". Required: while it is blank no reset
   # e-mail is sent (the request's Host header is not trusted for this).
   base_url: ""
+
+audit:
+  # Months of audit log (logins, exports, account changes, with IP addresses) to
+  # keep. Older events are deleted once a day by the scheduler service.
+  # Policy: at least 13; a lower value is applied but logs a warning.
+  # 0 keeps everything. Env override: PQC_AUDIT_RETENTION_MONTHS.
+  retention_months: 13

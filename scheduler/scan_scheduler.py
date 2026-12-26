@@ -43,6 +43,7 @@ import logging
 import os
 import sys
 import threading
+import time
 from datetime import datetime, timezone, timedelta
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -51,6 +52,7 @@ logger = logging.getLogger(__name__)
 
 TICK_SECONDS = 60
 SCHEDULED_NOTES_PREFIX = "scheduled:"
+DEFAULT_AUDIT_MONTHS = 13                # retention policy for audit_log
 
 # Kept for backwards compatibility with callers that checked it; the
 # scheduler no longer depends on APScheduler.
@@ -121,12 +123,40 @@ class ScanScheduler:
         logger.info("Scheduler stopped")
 
     def _loop(self):
+        next_purge = 0.0
         while not self._stop.is_set():
+            if time.monotonic() >= next_purge:
+                next_purge = time.monotonic() + 86400     # at start, then daily
+                self.purge_audit_log()
             try:
                 self.tick()
             except Exception as e:           # a bad row must not kill the daemon
                 logger.error("Scheduler tick failed: %s", e)
             self._stop.wait(self.tick_seconds)
+
+    def purge_audit_log(self) -> int:
+        """Apply audit.retention_months. An unusable value deletes nothing."""
+        raw = self.cfg.get("audit_retention_months", DEFAULT_AUDIT_MONTHS)
+        try:
+            months = int(raw)
+            if months < 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            logger.error("audit.retention_months: invalid value %r, "
+                         "nothing deleted", raw)
+            return 0
+        if 0 < months < DEFAULT_AUDIT_MONTHS:
+            logger.warning("Audit log retention is %d months, below the %d-month "
+                           "policy", months, DEFAULT_AUDIT_MONTHS)
+        try:
+            n = self.db.purge_audit_log(months)
+        except Exception as e:           # must not kill the daemon
+            logger.error("Audit log purge failed: %s", e)
+            return 0
+        if n:
+            logger.info("Audit log: deleted %d event(s) older than %d months",
+                        n, months)
+        return n
 
     # ── Schedule maintenance ────────────────────────────────────────
 

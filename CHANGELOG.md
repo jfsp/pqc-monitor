@@ -8,6 +8,12 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Audit log retention.** `audit.retention_months` (default 13, environment
+  override `PQC_AUDIT_RETENTION_MONTHS`, `0` keeps everything). The scheduler
+  deletes older events at start and once a day and records it as `audit.purged`.
+  An invalid value deletes nothing.
+
 ### Security
 - **Stored XSS (critical, no login needed).** The admin Audit Log wrote the
   username of failed logins into the page as HTML, so an anonymous login attempt

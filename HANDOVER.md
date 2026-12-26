@@ -1714,6 +1714,13 @@ Tests: `tests/test_security_exfiltration.py`.
 | S2.8 | Low | CSV formula injection; URL text in `Content-Disposition`; group report downloads not audited | `csv_safe()`, `_download()` |
 | S2.9 | Low | E-mail addresses in the journal; HTTP 500 and unlimited rows on bad audit-log parameters | Removed; validated |
 
+**Delta S3 — audit log retention.** Requirement: keep at least 13 months,
+configurable per environment. `Database.purge_audit_log()` is called by the
+scheduler daemon at start and daily; `audit.retention_months` /
+`PQC_AUDIT_RETENTION_MONTHS`. A month counts as 31 days, so nothing is deleted
+early. It covers the `audit_log` table only: journald and Cloud Logging have
+their own retention. Tests: `tests/test_audit_retention.py`.
+
 Checked and found sound: SQL (parameterised; the f-strings only build column
 allow-lists and placeholders), CSRF guard, password hashing, reset tokens
 (hashed, single use, expiring), RBAC on every `/admin` and `/app` route,
@@ -1723,16 +1730,16 @@ scoping and file name.
 **Open (accepted or needs a decision):**
 - The CSP still needs `'unsafe-inline'` (inline handlers), so it does not stop
   an XSS that gets past `esc()`. Fix together with [T4-4].
-- Reset tokens are part of the URL, so nginx, Gunicorn and Cloud Logging record
-  them. They are single use and expire after 45 minutes.
-- `audit_log` holds usernames, IP addresses and user agents with no retention
-  limit.
-- Ten wrong passwords lock an account for 15 minutes, and one more extends it:
+- Accepted (2026-12-26): reset tokens are part of the URL, so nginx, Gunicorn and
+  Cloud Logging record them. They are single use and expire after 45 minutes.
+- Ten wrong passwords lock an account for 15 minutes, and after that a single
+  wrong password locks it again (the counter is only cleared by a login):
   anyone who knows a username can keep it locked. 2FA (UM-2) allows a softer rule.
+- Migration numbers must be applied in order: `apply_migrations()` skips every
+  version at or below the current one. "v19 reserved, others use v20+" would make
+  v19 never run on a database that already has v20. Take the next free number.
 - S2.4 resolves the name before connecting; a DNS answer that changes in between
   (rebinding) is not caught.
-- `.env.example` in this repository is HomeNet Tracker's file (placeholders
-  only). Remove it.
 - `test_low_fixes…test_one_row_per_domain` fails on the audited tree:
   `get_latest_assessments()` has lost the delta 12 de-duplication again (P3 class).
 

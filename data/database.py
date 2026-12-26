@@ -12,7 +12,7 @@ import sqlite3
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 logger = logging.getLogger(__name__)
@@ -197,6 +197,29 @@ class Database:
             CREATE INDEX IF NOT EXISTS idx_domain_extra_type
                 ON domain_extra(data_type, recorded_at);
             """)
+
+    # ─── Audit log retention ─────────────────────────────────────
+
+    def purge_audit_log(self, months: int) -> int:
+        """
+        Delete audit events older than `months` and record that it was done.
+        A month counts as 31 days, so events are never deleted early.
+        Returns the number of deleted rows; 0 months keeps everything.
+        """
+        if months <= 0:
+            return 0
+        now = datetime.now(timezone.utc)
+        cutoff = (now - timedelta(days=31 * months)).isoformat()
+        with self._connect() as conn:
+            n = conn.execute("DELETE FROM audit_log WHERE timestamp < ?",
+                             (cutoff,)).rowcount
+            if n:
+                conn.execute(
+                    "INSERT INTO audit_log (username, action, timestamp, detail) "
+                    "VALUES ('system', 'audit.purged', ?, ?)",
+                    (now.isoformat(), f"{n} events before {cutoff[:19]}Z "
+                                      f"(retention {months} months)"))
+        return n
 
     # ─── Scan Runs ───────────────────────────────────────────────
 

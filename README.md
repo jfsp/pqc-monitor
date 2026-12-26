@@ -385,6 +385,7 @@ Key settings:
 | `mail.mode` | `local` | `local` (local MTA) or `relay` (authenticated submission) |
 | `reset.token_ttl_minutes` | `45` | Password-reset token lifetime |
 | `reset.base_url` | — | Absolute base URL used to build reset links. Required for the reset e-mails: none is sent while it is blank |
+| `audit.retention_months` | `13` | Months of audit log to keep; the scheduler deletes older events daily. `0` keeps everything |
 | `ssllabs.enabled` / `ssllabs.email` | — | Qualys SSL Labs API v4 (registered email) |
 | `ssllabs.sweep_concurrency` | `6` | Max parallel SSL Labs assessments in the sweep (also capped by the account limit SSL Labs reports) |
 | `ssllabs.sweep_max_age_days` | `6` | Hosts with an SSL Labs result newer than this are skipped |
@@ -400,6 +401,7 @@ Environment variables override config file values:
 | `ANTHROPIC_API_KEY` | `ai.anthropic_api_key` |
 | `PQC_MAIL_PASSWORD` | `mail.relay_password` (preferred; never commit to yaml) |
 | `PQC_SSLLABS_EMAIL` | `ssllabs.email` |
+| `PQC_AUDIT_RETENTION_MONTHS` | `audit.retention_months` |
 | `PQC_CLIENT_IP_HEADER` | `dashboard.client_ip_header` |
 | `PQC_TRUSTED_PROXIES` | `dashboard.trusted_proxies` (comma-separated CIDRs) |
 

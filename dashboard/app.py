@@ -1452,19 +1452,21 @@ async function loadAssessments(runId) {
   } catch (e) {
     if (token !== _assessLoadToken) return;
     _assessTableMsg(`<span style="color:var(--critical)">Could not load assessments (${esc(e.message)}).</span>
-      <a href="#" onclick="loadAssessments(${runId ? `'${esc(runId)}'` : ''});return false" style="color:var(--accent);margin-left:.4rem">Retry</a>`);
+      <a href="#" data-run="${esc(runId || '')}" onclick="loadAssessments(this.dataset.run || undefined);return false" style="color:var(--accent);margin-left:.4rem">Retry</a>`);
     return;
   }
   if (token !== _assessLoadToken) return;   // a newer load superseded this one
   _orgsCache = Array.isArray(orgs) ? orgs : [];
   _allAssessments = data;
-  _activeFilter   = null;
-  _activeOrg      = '';
-  _activeRegion   = '';
-  _activeCountry  = '';
+  // Keep the active filters across ↻ Refresh / run changes. The dropdowns keep
+  // their value when it still exists; re-read them so table and selects agree
+  // (the table used to come back unfiltered under a still-selected org).
   populateOrgDropdown();
   populateRegionDropdown();
   populateCountryDropdown();
+  _activeOrg     = document.getElementById('filter-org')?.value     || '';
+  _activeRegion  = document.getElementById('filter-region')?.value  || '';
+  _activeCountry = document.getElementById('filter-country')?.value || '';
   updateFilterUI();
   applyFilterAndSort();
   renderTLSChart(data);
@@ -2336,7 +2338,7 @@ async function loadRuns() {
     <td>${run.sector||'—'}</td>
     <td>${run.region||'—'}</td>
     <td><span style="color:${run.status==='completed'?'var(--ready)':run.status==='failed'?'var(--critical)':'var(--moderate)'}">${run.status}</span></td>
-    <td><button class="btn-outline" onclick="loadAssessments('${run.run_id}');showView2('dashboard')">View</button></td>
+    <td><button class="btn-outline" data-run="${esc(run.run_id)}" onclick="loadAssessments(this.dataset.run);showView2('dashboard')">View</button></td>
   </tr>`).join('') || '<tr><td colspan="8" style="color:var(--muted);padding:1rem">No runs yet</td></tr>';
 
   sel.innerHTML = '<option value="">Select a scan run...</option>' +

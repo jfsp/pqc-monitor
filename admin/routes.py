@@ -964,8 +964,8 @@ async function loadUsers() {
     <td style="color:var(--muted);font-size:.75rem">${(u.last_login||'Never').slice(0,16)}</td>
     <td>
       <button class="btn btn-outline btn-sm" onclick="openEditUser(${u.id})">Edit</button>
-      <button class="btn btn-ghost btn-sm" onclick="openResetPw(${u.id},'${u.username}')">Password</button>
-      <button class="btn btn-danger btn-sm" onclick="deleteUser(${u.id},'${u.username}')">Delete</button>
+      <button class="btn btn-ghost btn-sm" data-name="${esc(u.username)}" onclick="openResetPw(${u.id}, this.dataset.name)">Password</button>
+      <button class="btn btn-danger btn-sm" data-name="${esc(u.username)}" onclick="deleteUser(${u.id}, this.dataset.name)">Delete</button>
     </td>
   </tr>`).join('');
 }
@@ -1210,7 +1210,7 @@ async function loadDomainLists() {
     <td style="text-align:center"><span style="color:var(--accent)">${dl.user_count||0}</span></td>
     <td>
       <button class="btn btn-outline btn-sm" onclick="openEditList(${dl.id})">Edit</button>
-      <button class="btn btn-danger btn-sm"  onclick="deleteList(${dl.id},'${esc(dl.name)}')">Delete</button>
+      <button class="btn btn-danger btn-sm"  data-name="${esc(dl.name)}" onclick="deleteList(${dl.id}, this.dataset.name)">Delete</button>
     </td>
   </tr>`).join('');
 }
@@ -1271,7 +1271,7 @@ function _renderKnown(filter) {
   const memberSet = new Set(_listMembers);
   container.innerHTML = shown.map(d => `<label class="check-item" title="${esc(d)}">
     <input type="checkbox" value="${esc(d)}" ${memberSet.has(d) ? 'checked' : ''}
-           onchange="toggleKnown('${esc(d)}',this.checked)">
+           data-domain="${esc(d)}" onchange="toggleKnown(this.dataset.domain, this.checked)">
     <span style="font-family:monospace;font-size:.78rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(d)}</span>
   </label>`).join('');
 }
@@ -1342,7 +1342,7 @@ function _renderMembers() {
     <div style="display:flex;align-items:center;justify-content:space-between;padding:.3rem .4rem;border-radius:5px;gap:.5rem"
          onmouseover="this.style.background='rgba(0,212,255,.05)'" onmouseout="this.style.background=''">
       <span style="font-family:monospace;font-size:.78rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1" title="${esc(d)}">${esc(d)}</span>
-      <button onclick="removeMember('${esc(d)}')"
+      <button data-domain="${esc(d)}" onclick="removeMember(this.dataset.domain)"
               style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:.9rem;padding:0 .25rem;flex-shrink:0;line-height:1"
               onmouseover="this.style.color='var(--critical)'" onmouseout="this.style.color='var(--muted)'" title="Remove">✕</button>
     </div>`).join('');
@@ -1445,9 +1445,9 @@ async function loadOrgs() {
     <td><span style="background:rgba(0,212,255,.1);color:var(--accent);padding:.1rem .45rem;border-radius:3px;font-size:.75rem">${o.domain_count||0} domains</span></td>
     <td>
       <button class="btn btn-outline btn-sm" onclick="openEditOrg(${o.id})">Edit</button>
-      <button class="btn btn-outline btn-sm" onclick="openOrgDomains(${o.id},'${esc(o.name)}')">Domains</button>
+      <button class="btn btn-outline btn-sm" data-name="${esc(o.name)}" onclick="openOrgDomains(${o.id}, this.dataset.name)">Domains</button>
       <a class="btn btn-outline btn-sm" href="/app/api/organisations/${o.id}/cbom" title="Download the CycloneDX CBOM (1.6) of this organisation" style="text-decoration:none">⬇ CBOM</a>
-      <button class="btn btn-danger btn-sm" onclick="deleteOrg(${o.id},'${esc(o.name)}')">Delete</button>
+      <button class="btn btn-danger btn-sm" data-name="${esc(o.name)}" onclick="deleteOrg(${o.id}, this.dataset.name)">Delete</button>
     </td>
   </tr>`).join('') || '<tr><td colspan="7" style="color:var(--muted);text-align:center;padding:1.5rem">No organisations yet.</td></tr>';
 }
@@ -1535,7 +1535,7 @@ async function loadCommunities() {
       <td>
         <button class="btn btn-sm btn-ghost" onclick="openEditCommunity(${c.id})">Edit</button>
         <button class="btn btn-sm btn-ghost" style="color:#ef4444"
-                onclick="deleteCommunity(${c.id}, '${esc(c.name)}')">Delete</button>
+                data-name="${esc(c.name)}" onclick="deleteCommunity(${c.id}, this.dataset.name)">Delete</button>
       </td>
     </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:2rem">No communities yet.</td></tr>';
 }

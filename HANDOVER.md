@@ -2,7 +2,7 @@
 
 **Version:** 1.12.0 (released, tag `v1.12.0`)
 **Date:** 2026-10-16 (CBOM export, unreleased; §2.12d)
-**Status:** Active development — v1.12.0: time-based Trends tab (snapshot/activity views, org/community scope, RBAC-scoped API, cached); DB-driven scheduler (APScheduler removed) with no-TLS rescan, DNS presence tracking and throttled SSL Labs sweep; domain detail screen. No schema change since v18. Production is a small VM (2 vCPU, ~1 GB RAM) behind a Cloudflare Tunnel — keep per-request work index-only and bounded (see §2.12c). Scheduler/sweep deployed and confirmed working 2026-09-19; follow-up debugging continues in a separate session (§2.12b "Open"). **Unreleased (2026-10-16):** per-organisation CycloneDX CBOM export (§2.12d). A code review the same day found open defects, two of them serious (a persistence regression and in-app reassessment wiping PQC status); see §8.8 before the next release
+**Status:** Active development — v1.12.0: time-based Trends tab (snapshot/activity views, org/community scope, RBAC-scoped API, cached); DB-driven scheduler (APScheduler removed) with no-TLS rescan, DNS presence tracking and throttled SSL Labs sweep; domain detail screen. No schema change since v18. Production is a small VM (2 vCPU, ~1 GB RAM) behind a Cloudflare Tunnel — keep per-request work index-only and bounded (see §2.12c). Scheduler/sweep deployed and confirmed working 2026-09-19; follow-up debugging continues in a separate session (§2.12b "Open"). **Unreleased (2026-10-16):** per-organisation CycloneDX CBOM export (§2.12d). A code review the same day found defects, two of them serious (a persistence regression and in-app reassessment wiping PQC status). All are fixed in deltas 01–13 (§8.8), which have post-deploy steps (backfill, reassess_all, `PQC_CLIENT_IP_HEADER`, rescans)
 **Purpose:** Context transfer for continuing development in a new session
 **Repository:** https://github.com/jfsp/pqc-monitor
 
@@ -1105,7 +1105,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW)
-├── tests/                  # 716 tests (597 at v1.12.0 + 119 since);
+├── tests/                  # 718 tests (597 at v1.12.0 + 121 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -1534,10 +1534,12 @@ Also run `python3 -m py_compile scanner/dns_enumerator.py` before deploying.
 - `apscheduler` can be dropped from `requirements.txt` (no longer imported
   by the scheduler) once confirmed unused elsewhere.
 
-### 8.8 Code review 2026-10-16 (open; ranked)
+### 8.8 Code review 2026-10-16 (fixed in deltas 01–13)
 
 Verified against `main` (v1.12.0 + docs commits). None of these items is fixed
-by the CBOM delivery. The plan is to fix them as separate deltas.
+by the CBOM delivery. Each is fixed in its own delta (01–13, stacked on the CBOM
+commit and applied in order); items 12–14 were found while fixing the others.
+Every item below says which delta fixed it.
 
 1. **`save_assessment` regression.** Commit `69a9259` (perf: index
    domain_extra…) reverted fix `ae26eef` an hour after it landed. The INSERT
@@ -1655,6 +1657,10 @@ by the CBOM delivery. The plan is to fix them as separate deltas.
    seeks, `scanner/cert_fields.py` (curve, DNs, PSS/ML-DSA/SLH-DSA names, unloadable keys).
    `tests/test_low_fixes.py`. Not changed: the `/api/assessments` region and country
    filters still call `get_domain_org()` once per row. **UI items — delta 13.**
+   **UI items fixed — delta 13 (`fix(ui)`)**: filters survive Refresh; inline handlers take
+   values from `data-*` attributes. Checked in Chromium (Playwright) with an organisation
+   named `O'Brien "Bank" & <b>Co</b>');alert(1);//`. `tests/test_ui_handlers.py` guards
+   the pattern.
 12. **`reassess_all.py` score-only mixed every past scan** (found while fixing
    #2). It used `get_domain_scans(domain)` across all runs, so historical scores were
    averaged in, TLS versions and suites were unioned, and the certificate expiry came
@@ -2112,7 +2118,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **716 tests** (597 at v1.12.0 + 119 added since). All pass
+Current suite: **718 tests** (597 at v1.12.0 + 121 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

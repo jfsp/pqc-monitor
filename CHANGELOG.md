@@ -221,6 +221,17 @@ This project uses [Semantic Versioning](https://semver.org/).
     OID for PSS. A key the installed `cryptography` cannot load (e.g. ML-DSA on
     older versions) is named from its SPKI OID; before, the whole certificate
     was dropped. The CBOM uses the stored curve and DNs.
+- **Low-severity UI items** (§8.8 #11).
+  - ↻ Refresh (and opening a run) reset the Dashboard's organisation, region
+    and country filters while the selects kept showing them, so the table
+    came back unfiltered. The filters are now re-read from the selects.
+  - Inline handlers built JS strings from template values, e.g.
+    `onclick="deleteOrg(1,'${esc(name)}')"`. The browser HTML-decodes the
+    attribute before running it, so a quote in an organisation, domain-list,
+    community or domain name broke out of the string; usernames were not
+    escaped at all. These were admin-only (self-)XSS vectors. The values now
+    travel in `data-*` attributes (`this.dataset.name`). This covers 8 admin
+    handlers and 2 dashboard handlers.
 
 ### Notes
 - No schema change (still v18; v19 reserved for TOTP). Export reads are
@@ -231,10 +242,9 @@ This project uses [Semantic Versioning](https://semver.org/).
 - Data comes from the latest scan that actually probed each domain, not the
   run of the latest assessment: a score-only reassessment writes a new run
   that has no raw scans.
-- The CA chain only appears for domains whose chain was analysed. On Python
-  3.13 `chain_validator` currently stores only the leaf certificate (see
-  HANDOVER §8.8), so intermediates and roots will appear once that is fixed and
-  the domains are rescanned.
+- The CA chain only appears for domains whose chain was analysed. Before the
+  chain fix below (§8.8 #4), `chain_validator` stored only the leaf certificate
+  on Python 3.13. Intermediates and roots appear once a domain is rescanned.
 
 ---
 

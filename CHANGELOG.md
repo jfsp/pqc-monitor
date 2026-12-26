@@ -156,6 +156,19 @@ This project uses [Semantic Versioning](https://semver.org/).
   `ChainAnalysis` adds `weakest_link_strength` and `root_ca`. The domain view
   now shows the root, HTML-escaped because it comes from the server's
   certificate.
+- **Deeper probes always targeted port 443** (§8.8 #5). Chain analysis,
+  cipher enumeration and offered-group enumeration ran against 443 even when
+  443 was closed or failed. Mail-only hosts therefore had no chain, cipher or
+  offered-group data and were graded on the "negotiated" PQC basis, and every
+  assessment said `service_type = web_primary`. They now use the first
+  successful direct-TLS port (443 > 8443 > 465 > 993 > 995 > 636 > 5061, then
+  any other). Hosts that answer only on STARTTLS ports skip these three probes
+  (offered groups over SMTP STARTTLS follow in the next delta). `service_type`
+  follows the same port. CDN detection still reads HTTP headers from a web
+  port. A chain analysed on a non-HTTP port no longer gets the "HSTS missing"
+  finding or the −5 chain penalty, and the CBOM leaves `hsts` out for it.
+  Score-only reassessment derives `service_type` from the scans, because older
+  rows all say `web_primary`.
 
 ### Notes
 - No schema change (still v18; v19 reserved for TOTP). Export reads are

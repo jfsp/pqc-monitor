@@ -15,7 +15,7 @@ import os
 from typing import Optional
 from dataclasses import dataclass, asdict, field
 
-from scanner.chain_validator import weakest_strength
+from scanner.chain_validator import weakest_strength, HTTP_PORTS
 
 logger = logging.getLogger(__name__)
 
@@ -559,7 +559,7 @@ class CryptoAssessor:
         elif 0 < weakest < 128:
             score -= 5
 
-        if not chain.get("has_hsts"):
+        if chain.get("port", 443) in HTTP_PORTS and not chain.get("has_hsts"):
             score -= 5
 
         if not chain.get("has_caa_record"):

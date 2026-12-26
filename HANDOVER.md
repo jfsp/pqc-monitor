@@ -1087,7 +1087,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW)
-├── tests/                  # 680 tests (597 at v1.12.0 + 83 since);
+├── tests/                  # 688 tests (597 at v1.12.0 + 91 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -1121,10 +1121,13 @@ orchestrator.scan_domain(domain)
   └── service_discovery  → open ports
   └── tls_probe          → TLS handshake per port
   └── crypto_extractor   → parse certificate fields
-  └── chain_validator    → verify chain
-  └── cipher_enum        → enumerate cipher suites
-  └── group_enum         → offered key-exchange groups (PQC)
-  └── cdn_detector       → CDN fingerprint
+  │   primary port = first successful direct-TLS port in
+  │   443 > 8443 > 465 > 993 > 995 > 636 > 5061 > other (select_primary_port);
+  │   none (STARTTLS-only host) → the three probes below are skipped
+  └── chain_validator    → chain as sent, on the primary port
+  └── cipher_enum        → enumerate cipher suites (primary port)
+  └── group_enum         → offered key-exchange groups (PQC, primary port)
+  └── cdn_detector       → CDN fingerprint (HTTP headers from a web port)
   └── shodan_client      → Shodan enrichment (optional, oss plan: shared dataset only)
   └── crypto_assessor    → score + findings → DomainAssessment
        └── level = "na"  if no TLS service found (score=0, no findings)
@@ -1569,6 +1572,11 @@ by the CBOM delivery. The plan is to fix them as separate deltas.
    never get offered-group data and are graded on the "negotiated" basis;
    `service_type` is always web. Use the first successful direct-TLS port (or
    run per TLS port).
+   **Fixed — delta 08 (`fix(scanner)`).** `orchestrator.select_primary_port()` /
+   `select_service_port()`. STARTTLS-only hosts skip chain, cipher and group enumeration;
+   delta 09 adds offered groups over SMTP STARTTLS. HSTS is assessed only for chains on
+   443/8443. `tests/test_primary_port.py` covers it. The data changes on the next scan;
+   `scripts/reassess_all.py` corrects `service_type` from stored scans.
 6. **Client IP is spoofable.** `_get_client_ip()` takes the leftmost
    `X-Forwarded-For` value, which the client controls, because nginx
    *appends*. The per-IP limits on `/login` and `/forgot`, and the audit IPs,
@@ -2056,7 +2064,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **680 tests** (597 at v1.12.0 + 83 added since). All pass
+Current suite: **688 tests** (597 at v1.12.0 + 91 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

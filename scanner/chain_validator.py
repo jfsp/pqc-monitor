@@ -138,6 +138,10 @@ _SIG_OID_MAP = {
     "1.2.840.113549.1.1.10": "rsassa-pss",
 }
 
+# Ports whose HTTP headers (HSTS / Expect-CT) are fetched and assessed. A
+# chain analysed on a mail or directory port has no HSTS to report.
+HTTP_PORTS = (443, 8443)
+
 _BROKEN_HASHES  = {"MD5", "MD4", "SHA-1", "SHA1"}
 _WEAK_HASHES    = {"SHA-224"}
 _WEAK_RSA_BITS  = 2048   # below this → weak
@@ -545,7 +549,7 @@ def analyse_chain(domain: str, port: int = 443,
     _aggregate(result, nodes)
 
     # HTTP security headers
-    if check_http_headers and port in (443, 8443):
+    if check_http_headers and port in HTTP_PORTS:
         http_meta = _fetch_http_security_headers(domain, port, timeout)
         result.has_hsts     = http_meta["has_hsts"]
         result.hsts_max_age = http_meta["hsts_max_age"]
@@ -647,7 +651,9 @@ def chain_findings(analysis: ChainAnalysis) -> list[dict]:
             "recommendation": "Transition to a CA whose root uses SHA-256+ and RSA-4096 or ECDSA P-384.",
         })
 
-    if not analysis.has_hsts and analysis.success:
+    if analysis.port not in HTTP_PORTS:
+        pass                      # HSTS does not apply (mail / LDAP / ...)
+    elif not analysis.has_hsts and analysis.success:
         findings.append({
             "severity": "medium",
             "category": "chain",

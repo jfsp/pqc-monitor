@@ -22,6 +22,7 @@ import logging
 import os
 import sys
 import concurrent.futures
+from typing import Optional
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -29,7 +30,8 @@ from scanner.tls_probe import probe_tls
 from scanner.group_enum import enumerate_groups
 from scanner.starttls_probe import probe_starttls
 from scanner.service_discovery import (
-    discover_tls_services, get_tlsa_records, check_dnssec, STARTTLS_PORTS
+    discover_tls_services, get_tlsa_records, check_dnssec, STARTTLS_PORTS,
+    TLS_PORTS,
 )
 from scanner.shodan_client import ShodanClient
 from scanner.crypto_assessor import CryptoAssessor
@@ -69,6 +71,42 @@ SERVICE_TYPE_MAP: dict[int, str] = {
 def _port_to_service_type(port: int) -> str:
     """Return a service_type label for a port, falling back to 'other'."""
     return SERVICE_TYPE_MAP.get(port, "other")
+
+
+# Port used for chain analysis, cipher and group enumeration (direct TLS
+# only) when several services answered: web first, then mail and directory.
+PRIMARY_PORT_PREFERENCE = (443, 8443, 465, 993, 995, 636, 5061)
+_WEB_PORTS = (443, 8443, 4443)
+
+
+def _ok(r: dict) -> bool:
+    return isinstance(r, dict) and bool(r.get("success") or r.get("source") == "shodan")
+
+
+def select_primary_port(results: list) -> Optional[int]:
+    """
+    The direct-TLS port the deeper probes (chain, cipher_enum, group_enum)
+    run against: the first successful one in PRIMARY_PORT_PREFERENCE, else
+    the lowest other successful direct-TLS port. None when only STARTTLS
+    services (25/587/143/...) or nothing answered: those probes speak TLS
+    from the first byte. It used to be 443 unconditionally, so mail-only
+    hosts got no chain, cipher or offered-group data (HANDOVER 8.8 #5).
+    """
+    direct = {r.get("port") for r in results if _ok(r) and r.get("port") in TLS_PORTS}
+    for p in PRIMARY_PORT_PREFERENCE:
+        if p in direct:
+            return p
+    return min(direct) if direct else None
+
+
+def select_service_port(results: list, primary: Optional[int]) -> int:
+    """Port whose service_type labels the assessment: the primary port, else
+    the first successful STARTTLS port, else 443 (nothing answered)."""
+    if primary is not None:
+        return primary
+    ports = sorted({r.get("port") for r in results if _ok(r) and r.get("port")},
+                   key=lambda p: (p not in SERVICE_TYPE_MAP, p))
+    return ports[0] if ports else 443
 
 
 class ScanOrchestrator:
@@ -181,7 +219,6 @@ class ScanOrchestrator:
     def _scan_domain(self, domain: str, run_id: str, use_shodan: bool):
         """Full scan pipeline for one domain."""
         results = []
-        primary_port = 443
 
         # ── 1. Shodan ─────────────────────────────────────────────
         if use_shodan and self.shodan.available:
@@ -210,8 +247,6 @@ class ScanOrchestrator:
             probed_any = False
             for svc in open_services:
                 probed_any = True
-                if svc.port == 443:
-                    primary_port = 443
                 r_dict = (
                     probe_tls(domain, svc.port, self.timeout).to_dict()
                     if svc.tls_direct
@@ -229,6 +264,12 @@ class ScanOrchestrator:
                 if r_dict.get("success"):
                     results.append(r_dict)
 
+        primary_port = select_primary_port(results)
+        service_port = select_service_port(results, primary_port)
+        if results and primary_port is None:
+            logger.debug(f"{domain}: no direct-TLS service; chain, cipher and "
+                         f"group enumeration skipped")
+
         # Extract leaf cert SANs for CDN detection
         cert_sans: list[str] = []
         for r in results:
@@ -241,7 +282,7 @@ class ScanOrchestrator:
         # ── 3. Certificate chain analysis ─────────────────────────
         chain_result = None
         chain_extra_findings: list[dict] = []
-        if self.do_chain and results:
+        if self.do_chain and primary_port is not None:
             try:
                 chain_result = analyse_chain(
                     domain, port=primary_port, timeout=self.timeout
@@ -259,7 +300,7 @@ class ScanOrchestrator:
         # ── 4. Active cipher enumeration ──────────────────────────
         enum_result = None
         enum_extra_findings: list[dict] = []
-        if self.do_cipher_enum and results:
+        if self.do_cipher_enum and primary_port is not None:
             try:
                 enum_result = enumerate_ciphers(
                     domain, port=primary_port,
@@ -280,7 +321,7 @@ class ScanOrchestrator:
         # Grades on what the server OFFERS, not what our client negotiates:
         # negotiation varies by client, offered support does not.
         group_result = None
-        if results:
+        if primary_port is not None:
             try:
                 group_result = enumerate_groups(
                     domain, port=primary_port,
@@ -310,8 +351,10 @@ class ScanOrchestrator:
         cdn_extra_findings: list[dict] = []
         if self.do_cdn:
             try:
+                # HTTP headers are read from a web port; DNS and SAN checks
+                # work for any host.
                 cdn_result = detect_cdn(
-                    domain, port=primary_port,
+                    domain, port=primary_port if primary_port in _WEB_PORTS else 443,
                     cert_sans=cert_sans, timeout=self.timeout
                 )
                 cdn_extra_findings = cdn_findings(cdn_result)
@@ -335,6 +378,6 @@ class ScanOrchestrator:
             extra_findings=(
                 chain_extra_findings + enum_extra_findings + cdn_extra_findings
             ),
-            service_type=_port_to_service_type(primary_port),
+            service_type=_port_to_service_type(service_port),
         )
         self.db.save_assessment(run_id, assessment.to_dict())

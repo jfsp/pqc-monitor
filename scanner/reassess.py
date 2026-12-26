@@ -140,14 +140,17 @@ def source_run(db, domain: str, run_id: Optional[str] = None,
 
 
 def _service_type(scans: list, previous: Optional[str]) -> Optional[str]:
-    if previous:
+    """service_type as the scan pipeline sets it (primary direct-TLS port,
+    else the first STARTTLS port). Derived from the scans rather than kept:
+    rows written before 2026-10 always said web_primary (port 443 was
+    hard-coded). *previous* is used only when no scan succeeded."""
+    from scanner.orchestrator import (_port_to_service_type, select_primary_port,
+                                      select_service_port)
+    ok = [s for s in scans if isinstance(s, dict) and s.get("port")
+          and (s.get("success") or s.get("source") == "shodan")]
+    if not ok:
         return previous
-    from scanner.orchestrator import _port_to_service_type
-    ports = sorted({s.get("port") for s in scans
-                    if isinstance(s, dict) and s.get("success") and s.get("port")})
-    if not ports:
-        return None
-    return _port_to_service_type(443 if 443 in ports else ports[0])
+    return _port_to_service_type(select_service_port(ok, select_primary_port(ok)))
 
 
 def reassess_domain(db, assessor, domain: str, *, run_id: Optional[str] = None,

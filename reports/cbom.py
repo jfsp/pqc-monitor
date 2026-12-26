@@ -1541,7 +1541,9 @@ def build_cbom(data: dict, *, spec: str = DEFAULT_SPEC, include_findings: bool =
             ("cdn", cdn.get("cdn_name") if cdn.get("detected") else None),
             ("ssllabs-grade", ssl.get("grade") if ssl.get("status") == "READY" else None),
             ("ssllabs-tested", _iso(ssl.get("test_time")) if ssl.get("status") == "READY" else None),
-            ("hsts", bool(chain.get("has_hsts")) if chain.get("success") else None),
+            # HSTS is only fetched when the chain was analysed on a web port
+            ("hsts", bool(chain.get("has_hsts"))
+             if chain.get("success") and chain.get("port", 443) in (443, 8443) else None),
             ("dane", True if any(e.get("has_dane") for e in eps) else None),
             ("dnssec", True if any(e.get("has_dnssec") for e in eps) else None),
             ("network-scan-at", _iso((scans.get(host) or {}).get("scanned_at"))),

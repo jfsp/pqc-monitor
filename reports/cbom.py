@@ -446,6 +446,8 @@ _SIG_NAMES = {   # names written by tls_probe / chain_validator / ct_monitor
     "ml-dsa-44": "2.16.840.1.101.3.4.3.17", "ml-dsa-65": "2.16.840.1.101.3.4.3.18",
     "ml-dsa-87": "2.16.840.1.101.3.4.3.19",
 }
+_SIG_NAMES.update({name.lower(): oid for oid, (name, kind, _h) in _SIG_OIDS.items()
+                   if kind == "slhdsa"})       # "SLH-DSA-SHA2-128s" (cert_fields)
 
 _ML_LEVELS = {512: (128, 1), 768: (192, 3), 1024: (256, 5)}
 _MLDSA_LEVELS = {"44": (128, 2), "65": (192, 3), "87": (256, 5)}
@@ -1352,7 +1354,9 @@ def _norm_probe_cert(cert: dict) -> dict:
         "fp": _hex(cert.get("fingerprint_sha256")),
         "serial": _serial(cert.get("serial_number")),
         "subject_cn": cert.get("subject_cn") or "",
+        "subject_dn": _readable_dn(cert.get("subject_dn") or ""),   # since delta 12
         "issuer_cn": cert.get("issuer_cn") or "",
+        "issuer_dn": _readable_dn(cert.get("issuer_dn") or ""),
         "not_before": cert.get("not_before") or "",
         "not_after": cert.get("not_after") or "",
         "key_type": cert.get("key_type") or "",

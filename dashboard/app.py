@@ -1591,14 +1591,14 @@ function applyFilterAndSort() {
     items = items.filter(a => (a.level || '').toLowerCase() === _activeFilter);
   }
 
-  // Org filter (client-side using cached org→domain mapping)
+  // Org filter (client-side, by the org's domain list). Each row carries ONE
+  // org_id (the first org by name), so a domain shared by two organisations
+  // must be matched through o.domains, which /api/organisations returns.
   if (_activeOrg) {
     const orgId = parseInt(_activeOrg);
     const org = _orgsCache.find(o => o.id === orgId);
-    // Ask server to give us org-filtered data
-    // For instant client-side filtering, we rely on the domain_org_id field
-    // that the server now attaches (or fall back to refetch)
-    items = items.filter(a => a.org_id == orgId);
+    const orgDomains = new Set((org && org.domains) || []);
+    items = items.filter(a => orgDomains.has(a.domain) || a.org_id == orgId);
   }
 
   // Region filter (via org metadata)

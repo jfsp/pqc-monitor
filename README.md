@@ -99,6 +99,7 @@ pqc-monitor/
 │   ├── tls_probe.py            # TLS handshake & certificate extraction
 │   ├── starttls_probe.py       # SMTP/IMAP/POP3 STARTTLS upgrade (protocol-based dispatch)
 │   ├── chain_validator.py      # Full certificate chain analysis
+│   ├── cert_fields.py          # X.509 fields shared by tls_probe / chain_validator
 │   ├── cipher_enum.py          # Active cipher suite enumeration
 │   ├── group_enum.py           # Offered key-exchange group enumeration (authoritative for PQC)
 │   ├── dns_enumerator.py       # CT SANs + wordlist + DNSDumpster + passive DNS fallback
@@ -153,7 +154,7 @@ pqc-monitor/
 │   └── nginx-pqc-monitor.conf  # Sample nginx reverse proxy config
 │
 ├── docs/                       # DATABASE.md, historical handovers, presentation
-├── tests/                      # 597 unit tests
+├── tests/                      # 716 unit tests
 └── config/
     └── config.yaml.example     # Annotated configuration template
 ```
@@ -632,7 +633,7 @@ sudo -u pqcmonitor /opt/pqc-monitor/.venv/bin/python3 \
     -m unittest discover -s /opt/pqc-monitor/tests -p 'test_*.py'
 ```
 
-665 tests covering: scoring engine, database layer, guidelines JSON, scanner
+716 tests covering: scoring engine, database layer, guidelines JSON, scanner
 modules, CDN detection, certificate chain validation, cipher enumeration,
 STARTTLS/MX handling, SSL Labs client and sweep, scheduler, DNS status of
 no-TLS domains, trends, CT monitor, roadmap generator, CBOM export,

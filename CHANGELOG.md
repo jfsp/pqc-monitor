@@ -202,6 +202,25 @@ This project uses [Semantic Versioning](https://semver.org/).
   `data/pqc_monitor.db` of the current directory. They now use the configured
   database. Communities created from the CLI before this fix are in that stray
   file, not in production.
+- **Low-severity backend items** (§8.8 #11).
+  - `get_latest_assessments()` returned one row per (domain, organisation).
+    Domains in two organisations were counted twice in the analyst summary,
+    listed twice in the domain table and weighted twice in sector roadmaps. It
+    now returns one row per domain, with the organisation `get_domain_org()`
+    picks (first by name). The Dashboard's organisation filter now matches on
+    the organisation's domain list, so a shared domain still shows under each
+    of its organisations.
+  - `get_latest_domain_extra()` read and parsed every blob of every run of a
+    domain to keep a few. It now does one index seek per data type, as the
+    CBOM reader does. This serves the domain view.
+  - Certificate parsing moved to `scanner/cert_fields.py`, shared by
+    `tls_probe` and `chain_validator`. Leaf and chain certificates now store the
+    EC curve (`key_curve`); leaf certificates also store `subject_dn` and
+    `issuer_dn`. Signature names now cover sha224WithRSA, RSASSA-PSS,
+    ecdsa-with-SHA1, ML-DSA and SLH-DSA, so `tls_probe` no longer stores a bare
+    OID for PSS. A key the installed `cryptography` cannot load (e.g. ML-DSA on
+    older versions) is named from its SPKI OID; before, the whole certificate
+    was dropped. The CBOM uses the stored curve and DNs.
 
 ### Notes
 - No schema change (still v18; v19 reserved for TOTP). Export reads are

@@ -25,6 +25,8 @@ try:
 except ImportError:
     HAS_CRYPTOGRAPHY = False
 
+from scanner.cert_fields import dn_string, key_info, signature_hash, signature_name
+
 logger = logging.getLogger(__name__)
 
 
@@ -44,6 +46,9 @@ class CertificateInfo:
     is_self_signed: bool = False
     serial_number: str = ""
     fingerprint_sha256: str = ""
+    key_curve: str = ""          # EC curve name (secp256r1, ...); "" for non-EC keys
+    subject_dn: str = ""         # "OID=value,..." as chain_validator stores it
+    issuer_dn: str = ""
 
     def __post_init__(self):
         if self.san_domains is None:
@@ -148,46 +153,15 @@ def _parse_certificate(cert_der: bytes) -> Optional[CertificateInfo]:
         except Exception:
             pass
 
-        # Public key
-        pub_key = cert.public_key()
-        if isinstance(pub_key, rsa.RSAPublicKey):
-            info.key_type = "RSA"
-            info.key_size_bits = pub_key.key_size
-        elif isinstance(pub_key, ec.EllipticCurvePublicKey):
-            info.key_type = "ECDSA"
-            info.key_size_bits = pub_key.key_size
-        elif isinstance(pub_key, ed25519.Ed25519PublicKey):
-            info.key_type = "Ed25519"
-            info.key_size_bits = 256
-        elif isinstance(pub_key, ed448.Ed448PublicKey):
-            info.key_type = "Ed448"
-            info.key_size_bits = 448
-        else:
-            info.key_type = str(type(pub_key).__name__)
+        # Public key (EC curve name kept; keys the installed cryptography
+        # cannot load are named from the SPKI OID, e.g. ML-DSA-65)
+        info.key_type, info.key_size_bits, info.key_curve = key_info(cert)
+        info.subject_dn = dn_string(cert.subject)
+        info.issuer_dn = dn_string(cert.issuer)
 
-        # Signature algorithm
-        sig_algo = cert.signature_algorithm_oid
-        sig_hash = cert.signature_hash_algorithm
-        info.signature_algorithm = cert.signature_algorithm_oid.dotted_string
-        try:
-            # Map OID to human-readable
-            sig_name_map = {
-                "1.2.840.113549.1.1.5":  "sha1WithRSAEncryption",
-                "1.2.840.113549.1.1.11": "sha256WithRSAEncryption",
-                "1.2.840.113549.1.1.12": "sha384WithRSAEncryption",
-                "1.2.840.113549.1.1.13": "sha512WithRSAEncryption",
-                "1.2.840.10045.4.3.2":   "ecdsa-with-SHA256",
-                "1.2.840.10045.4.3.3":   "ecdsa-with-SHA384",
-                "1.2.840.10045.4.3.4":   "ecdsa-with-SHA512",
-                "1.3.101.112":           "Ed25519",
-                "1.3.101.113":           "Ed448",
-            }
-            info.signature_algorithm = sig_name_map.get(
-                sig_algo.dotted_string, sig_algo.dotted_string
-            )
-        except Exception:
-            pass
-
+        # Signature algorithm (RSA PKCS#1 / PSS, ECDSA, EdDSA, ML-DSA, SLH-DSA)
+        info.signature_algorithm = signature_name(cert)
+        sig_hash = signature_hash(cert)
         if sig_hash:
             info.hash_algorithm = sig_hash.name.upper()
 

@@ -867,10 +867,11 @@ before.
   primary direct-TLS port since delta 08 (443 before), or offered groups over
   STARTTLS for mail-only hosts since delta 09 (§8.8 item 5). Other ports carry
   the negotiated suite only;
-- EC curves are inferred from the key size (P-256/384/521) because the
-  scanner stores no curve name. The property
-  `curve-inferred-from-key-size` marks this case. CT certificates carry the
-  real curve.
+- EC curves are inferred from the key size (P-256/384/521) for certificates
+  scanned before delta 12, which stored no curve name. The property
+  `curve-inferred-from-key-size` marks this case. Since delta 12, probe and chain
+  certificates carry `key_curve`, and leaf certificates carry full subject and
+  issuer DNs. CT certificates always carried the real curve.
 
 **Files:** `reports/cbom.py` (new), `data/database.py`, `app_routes.py`,
 `auth/models.py`, `dashboard/app.py`, `admin/routes.py`, `pqc_monitor.py`,
@@ -1057,6 +1058,9 @@ pqc-monitor/
 │   │                       #   ClientHello + HelloRetryRequest. AUTHORITATIVE
 │   │                       #   source for PQC grading (NEW v1.10.0)
 │   ├── chain_validator.py  # Certificate chain analyser
+│   ├── cert_fields.py      # X.509 fields (signature names incl. PSS/ML-DSA/SLH-DSA,
+│   │                       #   key type + EC curve, DNs) for tls_probe and
+│   │                       #   chain_validator (NEW, delta 12)
 │   ├── cdn_detector.py     # CDN fingerprinter
 │   ├── dns_status.py       # DNS resolvability status for no-TLS names (NEW v1.12.0)
 │   ├── dns_enumerator.py   # DNS deep-dive (CT SANs + wordlist + DNSDumpster + passive)
@@ -1101,7 +1105,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW)
-├── tests/                  # 706 tests (597 at v1.12.0 + 109 since);
+├── tests/                  # 716 tests (597 at v1.12.0 + 119 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -1647,6 +1651,10 @@ by the CBOM delivery. The plan is to fix them as separate deltas.
     - Admin org buttons put `esc(name)` inside a JS string in an `onclick`
       attribute. That is self-XSS by admins only, but should use
       `data-*` attributes.
+   **Backend items fixed — delta 12 (`fix(data,scanner)`)**: one row per domain, per-type index
+   seeks, `scanner/cert_fields.py` (curve, DNs, PSS/ML-DSA/SLH-DSA names, unloadable keys).
+   `tests/test_low_fixes.py`. Not changed: the `/api/assessments` region and country
+   filters still call `get_domain_org()` once per row. **UI items — delta 13.**
 12. **`reassess_all.py` score-only mixed every past scan** (found while fixing
    #2). It used `get_domain_scans(domain)` across all runs, so historical scores were
    averaged in, TLS versions and suites were unioned, and the certificate expiry came
@@ -2104,7 +2112,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **706 tests** (597 at v1.12.0 + 109 added since). All pass
+Current suite: **716 tests** (597 at v1.12.0 + 119 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

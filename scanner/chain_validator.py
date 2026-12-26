@@ -40,6 +40,9 @@ from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from typing import Optional
 
+from scanner.cert_fields import (SIG_OID_NAMES, dn_string, key_info,
+                                 signature_hash, signature_name)
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -75,6 +78,7 @@ class CertNode:
     is_ca: bool
     path_length_constraint: Optional[int]
     san_domains: list = field(default_factory=list)
+    key_curve: str = ""         # EC curve name (secp384r1, ...); "" for non-EC keys
 
     # Weakness flags (set by _classify_cert_node)
     weak_key: bool = False
@@ -122,21 +126,8 @@ class ChainAnalysis:
 
 
 # ── OID → human-readable signature algorithm ─────────────────────────────────
-
-_SIG_OID_MAP = {
-    "1.2.840.113549.1.1.4":  "md5WithRSAEncryption",
-    "1.2.840.113549.1.1.5":  "sha1WithRSAEncryption",
-    "1.2.840.113549.1.1.11": "sha256WithRSAEncryption",
-    "1.2.840.113549.1.1.12": "sha384WithRSAEncryption",
-    "1.2.840.113549.1.1.13": "sha512WithRSAEncryption",
-    "1.2.840.10045.4.3.1":   "ecdsa-with-SHA224",
-    "1.2.840.10045.4.3.2":   "ecdsa-with-SHA256",
-    "1.2.840.10045.4.3.3":   "ecdsa-with-SHA384",
-    "1.2.840.10045.4.3.4":   "ecdsa-with-SHA512",
-    "1.3.101.112":           "Ed25519",
-    "1.3.101.113":           "Ed448",
-    "1.2.840.113549.1.1.10": "rsassa-pss",
-}
+# One table for tls_probe and chain_validator (scanner/cert_fields.py).
+_SIG_OID_MAP = SIG_OID_NAMES
 
 # Ports whose HTTP headers (HSTS / Expect-CT) are fetched and assessed. A
 # chain analysed on a mail or directory port has no HSTS to report.
@@ -151,12 +142,7 @@ _WEAK_ECC_BITS  = 224
 
 # ── Certificate parsing ──────────────────────────────────────────────────────
 
-def _dn_string(name) -> str:
-    """Compact RFC 4514-style DN string."""
-    parts = []
-    for attr in name:
-        parts.append(f"{attr.oid.dotted_string}={attr.value}")
-    return ",".join(parts)
+_dn_string = dn_string        # "OID=value,OID=value"
 
 
 def _parse_cert_node(cert_der: bytes, position: int) -> Optional[CertNode]:
@@ -187,10 +173,9 @@ def _parse_cert_node(cert_der: bytes, position: int) -> Optional[CertNode]:
         fp = hashlib.sha256(cert_der).hexdigest()
 
         # Signature algorithm
-        sig_oid  = cert.signature_algorithm_oid.dotted_string
-        sig_name = _SIG_OID_MAP.get(sig_oid, sig_oid)
+        sig_name = signature_name(cert)
         try:
-            hash_obj = cert.signature_hash_algorithm
+            hash_obj = signature_hash(cert)
             hash_alg = hash_obj.name.upper() if hash_obj else ""
             # Normalise: sha256 → SHA-256
             if hash_alg and not hash_alg.startswith("SHA-"):
@@ -198,18 +183,8 @@ def _parse_cert_node(cert_der: bytes, position: int) -> Optional[CertNode]:
         except Exception:
             hash_alg = ""
 
-        # Public key
-        pub = cert.public_key()
-        if isinstance(pub, rsa.RSAPublicKey):
-            key_type, key_bits = "RSA", pub.key_size
-        elif isinstance(pub, ec.EllipticCurvePublicKey):
-            key_type, key_bits = "ECDSA", pub.key_size
-        elif isinstance(pub, ed25519.Ed25519PublicKey):
-            key_type, key_bits = "Ed25519", 256
-        elif isinstance(pub, ed448.Ed448PublicKey):
-            key_type, key_bits = "Ed448", 448
-        else:
-            key_type, key_bits = type(pub).__name__, 0
+        # Public key (curve kept; ML-DSA etc. named from the SPKI OID)
+        key_type, key_bits, key_curve = key_info(cert)
 
         # CA flag + path length
         is_ca = False
@@ -260,6 +235,7 @@ def _parse_cert_node(cert_der: bytes, position: int) -> Optional[CertNode]:
             is_ca=is_ca,
             path_length_constraint=path_len,
             san_domains=sans,
+            key_curve=key_curve,
         )
         _classify_cert_node(node)
         return node

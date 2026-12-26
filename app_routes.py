@@ -356,22 +356,15 @@ _PORT_SERVICE = {
 }
 
 
-def _tls_ports_for(db, domain):
+def _tls_ports_for(scans):
     """
-    Ports on which the latest scan of *domain* successfully negotiated TLS.
-
-    Computed from the most recent run only (not the truncated scans list), so
-    a domain with services on many ports is reported completely. Returns a
+    Ports on which *scans* (the raw probes of one run) negotiated TLS, as a
     port-sorted list of {port, service, tls_version}. Empty for no-service
     domains.
     """
-    run_id = db.get_latest_run_id_for_domain(domain)
-    scans = db.get_domain_scans(domain, run_id) if run_id \
-        else db.get_domain_scans(domain)
-
     by_port = {}
     for s in scans:
-        if not s.get("success"):
+        if not isinstance(s, dict) or not s.get("success"):
             continue
         port = s.get("port")
         if port in (None, 0):
@@ -398,14 +391,21 @@ def api_domain_detail(domain):
             return jsonify({"error": "forbidden"}), 403
     _audit("view_domain", resource=domain)
     history = db.get_domain_history(domain)
-    scans   = db.get_domain_scans(domain)
     extra   = db.get_latest_domain_extra(
         domain, data_types=["cipher_enum", "chain", "cdn", "ssllabs",
                             "group_enum", "dns_status"])
-    tls_ports = _tls_ports_for(db, domain)
+    # Ports and scans come from the newest run that actually PROBED the
+    # domain, not the newest assessment's run: a score-only reassessment
+    # (/api/reassess, scripts/reassess_all.py) has no raw_scans, so the TLS
+    # ports used to vanish after one. This also avoids reading every raw
+    # scan of every run only to return five.
+    probe = db.latest_network_scans_for([domain]).get(domain) or {}
+    scans = probe.get("scans") or []
     return jsonify({"domain": domain, "history": history,
                     "scans": scans[:5], "extra": extra,
-                    "tls_ports": tls_ports})
+                    "tls_ports": _tls_ports_for(scans),
+                    "probed_run_id": probe.get("run_id"),
+                    "probed_at": probe.get("scanned_at")})
 
 
 def _ssllabs_client():

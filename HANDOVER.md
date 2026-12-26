@@ -510,7 +510,8 @@ split was not used).
 
 - **Dashboard shows TLS-serving ports** (v1.11.0). `app_routes.py`
   `api_domain_detail` now returns `tls_ports` (from the latest run's successful
-  probes, not the truncated `scans[:5]`); `dashboard/app.py` renders a
+  probes, not the truncated `scans[:5]`; since delta 06 the latest run that
+  *probed* the domain, see §8.8 #7); `dashboard/app.py` renders a
   "TLS ports" line in the summary box and "TLS-serving ports" in the drill-down.
   `_PORT_SERVICE` labels direct-TLS + STARTTLS ports; unknown → "port N".
 
@@ -1086,7 +1087,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW)
-├── tests/                  # 657 tests (597 at v1.12.0 + 60 since);
+├── tests/                  # 668 tests (597 at v1.12.0 + 71 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -1306,7 +1307,7 @@ additionally check `require_admin` or `user.can("permission")`.
 | GET | `/api/assessments?org_id=X` | user | Filter by organisation |
 | GET | `/api/assessments?region=X` | user | Filter by region |
 | GET | `/api/assessments?country_code=X` | user | Filter by country |
-| GET | `/api/domain/<domain>` | user | Domain detail + history; `extra` = cipher_enum, chain, cdn, ssllabs, group_enum, dns_status; `tls_ports` |
+| GET | `/api/domain/<domain>` | user | Domain detail + history; `extra` = cipher_enum, chain, cdn, ssllabs, group_enum, dns_status; `tls_ports`, `scans` (≤5) and `probed_run_id`/`probed_at` from the newest run that probed the domain |
 | GET | `/api/trends` | user | Time-bucketed trends. `scope=all\|org:<id>\|community:<id>`, `range=30d\|90d\|180d\|365d\|730d\|all`, `granularity=auto\|day\|week\|month\|quarter`, `mode=snapshot\|activity`, `stale_days=N`. Returns `{meta, buckets[]}` |
 | GET | `/api/trends/scopes` | user | Scopes selectable on the Trends tab for the current user |
 | GET | `/api/trends/domains` | user | Assessed domains in a trends scope (`scope=` as above) |
@@ -1567,10 +1568,16 @@ by the CBOM delivery. The plan is to fix them as separate deltas.
    *appends*. The per-IP limits on `/login` and `/forgot`, and the audit IPs,
    can be forged. Use `X-Real-IP` set by nginx after `real_ip`, or ProxyFix
    with one trusted hop. Related: the login limiter is in memory per worker.
+   **Fixed — delta 05 (`fix(auth)`).** One configurable header is trusted, and only from
+   `trusted_proxies`. Production needs `PQC_CLIENT_IP_HEADER=CF-Connecting-IP` in
+   `/etc/pqc-monitor/pqc-monitor.env`, followed by a web restart (§9.4).
 7. **Domain view shows no TLS ports after a score-only reassess.**
    `_tls_ports_for` reads the raw scans of the newest *assessment's* run,
    which has none. Use the latest probed run, as
    `Database.latest_network_scans_for` does.
+   **Fixed — delta 06 (`fix(api)`).** `tls_ports` and `scans` come from
+   `latest_network_scans_for()` (two index seeks). The response adds `probed_run_id` and
+   `probed_at`. `tests/test_domain_detail.py` covers it.
 8. **Time-bomb tests.** `test_trends.TestTrendsAPI.test_admin_sees_all` and
    `test_analyst_scoped_to_own_domains` fail since about 2026-10: their
    fixtures are dated July/August and drop out of the 90-day stale window.
@@ -1654,6 +1661,22 @@ dashboard:
 ```
 
 nginx must pass: `proxy_set_header X-Forwarded-Proto $scheme;`
+
+**Client IP (delta 05).** `auth/middleware._get_client_ip()` feeds the `/login`
+and `/forgot` rate limits and the audit log. It honours ONE header,
+`dashboard.client_ip_header` / `PQC_CLIENT_IP_HEADER` (default `X-Real-IP`), and
+only when the direct peer is in `dashboard.trusted_proxies` /
+`PQC_TRUSTED_PROXIES` (default loopback). For `X-Forwarded-For` it takes the
+rightmost element. **Production (cloudflared → nginx): set
+`PQC_CLIENT_IP_HEADER=CF-Connecting-IP`** in `/etc/pqc-monitor/pqc-monitor.env`,
+or configure nginx `real_ip`. Otherwise every request carries X-Real-IP `::1`
+and all clients share one rate-limit bucket. CF-Connecting-IP can be trusted only
+while nginx is reachable only through the tunnel (listens on localhost, or is
+firewalled). If nginx also accepts direct connections, use nginx `real_ip`
+(`set_real_ip_from 127.0.0.1; set_real_ip_from ::1; real_ip_header
+CF-Connecting-IP;`) and keep the default X-Real-IP: nginx then honours the header
+only from cloudflared. The login limiter is still in memory per Gunicorn worker
+(2 workers → effectively 2× the limit).
 
 ### 9.5 Domain-list scoping in new endpoints
 
@@ -2022,7 +2045,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **657 tests** (597 at v1.12.0 + 60 added since). All pass
+Current suite: **668 tests** (597 at v1.12.0 + 71 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

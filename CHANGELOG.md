@@ -119,6 +119,25 @@ This project uses [Semantic Versioning](https://semver.org/).
   - CSV exports now fill the `key_types` column. Exports no longer repeat a
     domain that belongs to several organisations, and a run's metadata is
     found even when the run is older than the last 50.
+- **Security — spoofable client IP** (§8.8 #6). The `/login` and `/forgot`
+  rate limits and the audit log used the leftmost `X-Forwarded-For` value,
+  which the client controls (nginx appends to it). They now trust a single
+  configurable header, and only when the request comes from a trusted proxy:
+  `dashboard.client_ip_header` (default `X-Real-IP`) and
+  `dashboard.trusted_proxies` (default loopback), or `PQC_CLIENT_IP_HEADER`
+  and `PQC_TRUSTED_PROXIES`. For `X-Forwarded-For` the rightmost element is
+  used. **Behind the Cloudflare Tunnel, set
+  `PQC_CLIENT_IP_HEADER=CF-Connecting-IP`** (or configure nginx `real_ip`).
+  Use nginx `real_ip` instead if nginx also accepts connections that do not
+  come through the tunnel. The nginx sample and the env template document both
+  options.
+- **Domain view lost its TLS ports after a score-only reassessment** (§8.8 #7).
+  `/api/domain/<domain>` read the ports from the newest assessment's run, which
+  has no raw scans after `/api/reassess` or `scripts/reassess_all.py`. Ports and
+  `scans` now come from the newest run that probed the domain
+  (`Database.latest_network_scans_for`), which the response names as
+  `probed_run_id` / `probed_at`. This also stops the endpoint from loading every
+  raw scan of every run to return five.
 
 ### Notes
 - No schema change (still v18; v19 reserved for TOTP). Export reads are

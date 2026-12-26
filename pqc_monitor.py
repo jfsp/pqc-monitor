@@ -859,6 +859,16 @@ def scheduler_daemon(ctx):
 # Community CLI commands
 # ══════════════════════════════════════════════════════════════════════════════
 
+def _db_path(ctx) -> str:
+    """Database of the loaded configuration (--config or config/config.yaml). The
+    community commands used to read ctx.obj.get("db_path"), but ctx.obj is
+    {"config": {...}}, so they always opened (or created) the relative
+    data/pqc_monitor.db of the current directory."""
+    root = ctx.find_root()
+    cfg = (root.obj or {}).get("config") or {}
+    return cfg.get("db_path") or "data/pqc_monitor.db"
+
+
 @cli.group("community")
 def community_grp():
     """Manage communities (groups of organisations)."""
@@ -870,8 +880,7 @@ def community_grp():
 @click.pass_context
 def community_create(ctx, name, description):
     """Create a new community."""
-    cfg = ctx.obj or {}
-    db  = Database(cfg.get("db_path", "data/pqc_monitor.db"))
+    db  = Database(_db_path(ctx))
     cid = db.create_community(name=name, description=description)
     click.echo(f"✅ Community #{cid} created: {name}")
 
@@ -880,8 +889,7 @@ def community_create(ctx, name, description):
 @click.pass_context
 def community_list(ctx):
     """List all communities."""
-    cfg = ctx.obj or {}
-    db  = Database(cfg.get("db_path", "data/pqc_monitor.db"))
+    db  = Database(_db_path(ctx))
     communities = db.get_communities()
     if not communities:
         click.echo("No communities found.")
@@ -898,8 +906,7 @@ def community_list(ctx):
 @click.pass_context
 def community_add_org(ctx, community_id, org_id):
     """Add an organisation to a community."""
-    cfg = ctx.obj or {}
-    db  = Database(cfg.get("db_path", "data/pqc_monitor.db"))
+    db  = Database(_db_path(ctx))
     c   = db.get_community(community_id)
     if not c:
         click.echo(f"❌ Community #{community_id} not found.", err=True)
@@ -920,8 +927,7 @@ def community_add_org(ctx, community_id, org_id):
 @click.pass_context
 def community_remove_org(ctx, community_id, org_id):
     """Remove an organisation from a community."""
-    cfg = ctx.obj or {}
-    db  = Database(cfg.get("db_path", "data/pqc_monitor.db"))
+    db  = Database(_db_path(ctx))
     c   = db.get_community(community_id)
     if not c:
         click.echo(f"❌ Community #{community_id} not found.", err=True)
@@ -940,10 +946,9 @@ def community_remove_org(ctx, community_id, org_id):
 @click.pass_context
 def community_assign_user(ctx, community_id, username):
     """Assign a user to a community (auto-promotes analyst → community_manager)."""
-    cfg   = ctx.obj or {}
-    db    = Database(cfg.get("db_path", "data/pqc_monitor.db"))
+    db    = Database(_db_path(ctx))
     from auth.store import AuthStore
-    store = AuthStore(cfg.get("db_path", "data/pqc_monitor.db"))
+    store = AuthStore(_db_path(ctx))
     c     = db.get_community(community_id)
     if not c:
         click.echo(f"❌ Community #{community_id} not found.", err=True)
@@ -969,8 +974,7 @@ def community_assign_user(ctx, community_id, username):
 @click.pass_context
 def community_report(ctx, community_id, fmt, output):
     """Generate a PQC-readiness report for a community."""
-    cfg = ctx.obj or {}
-    db  = Database(cfg.get("db_path", "data/pqc_monitor.db"))
+    db  = Database(_db_path(ctx))
     c   = db.get_community(community_id)
     if not c:
         click.echo(f"❌ Community #{community_id} not found.", err=True)
@@ -1002,8 +1006,7 @@ def community_report(ctx, community_id, fmt, output):
 @click.pass_context
 def region_report_cmd(ctx, region, fmt, output):
     """Generate a PQC-readiness report for a region."""
-    cfg = ctx.obj or {}
-    db  = Database(cfg.get("db_path", "data/pqc_monitor.db"))
+    db  = Database(_db_path(ctx))
     from reports.community_report import build_report, export_text, export_csv
     import json as _json
     rows   = db.get_region_aggregate(region)

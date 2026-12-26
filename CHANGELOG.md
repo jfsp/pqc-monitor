@@ -196,6 +196,12 @@ This project uses [Semantic Versioning](https://semver.org/).
   **Expect lower cipher scores** where these suites are accepted. The CBOM
   marks a single TLS 1.3 suite as `server-preferred` only in old blobs, and it
   now has IANA code points for the two EXPORT suites.
+- **`pqc_monitor.py community …` used the wrong database** (§8.8 #10). The
+  subcommands read `ctx.obj.get("db_path")`, but `ctx.obj` is
+  `{"config": {...}}`, so they always opened, or silently created, the relative
+  `data/pqc_monitor.db` of the current directory. They now use the configured
+  database. Communities created from the CLI before this fix are in that stray
+  file, not in production.
 
 ### Notes
 - No schema change (still v18; v19 reserved for TOTP). Export reads are

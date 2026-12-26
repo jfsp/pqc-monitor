@@ -1101,7 +1101,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW)
-├── tests/                  # 705 tests (597 at v1.12.0 + 108 since);
+├── tests/                  # 706 tests (597 at v1.12.0 + 109 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -1632,6 +1632,9 @@ by the CBOM delivery. The plan is to fix them as separate deltas.
 10. **`community` CLI subcommands open the wrong DB.** They read
     `ctx.obj.get("db_path")`, but `ctx.obj` is `{"config": …}`, so they always
     open the relative `data/pqc_monitor.db`.
+   **Fixed — delta 11 (`fix(cli)`).** `_db_path(ctx)`; `tests/test_cli_community.py`.
+   Check for a stray `data/pqc_monitor.db` under the directories the CLI was run from
+   (e.g. `/opt/pqc-monitor/data/` when it is not the configured path).
 11. Low:
     - `get_latest_assessments` returns duplicate rows for domains in more
       than one org.
@@ -2101,7 +2104,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **705 tests** (597 at v1.12.0 + 108 added since). All pass
+Current suite: **706 tests** (597 at v1.12.0 + 109 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

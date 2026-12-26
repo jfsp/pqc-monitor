@@ -1087,7 +1087,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW)
-├── tests/                  # 668 tests (597 at v1.12.0 + 71 since);
+├── tests/                  # 680 tests (597 at v1.12.0 + 83 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -1558,6 +1558,12 @@ by the CBOM delivery. The plan is to fix them as separate deltas.
    the leaf. This was reproduced against a local 3-certificate chain on 3.13.
    Intermediate and root analysis has never run in production. Fix: use
    `get_unverified_chain()` (the chain as sent) and accept `bytes`.
+   **Fixed — delta 07 (`fix(scanner)`).** `_peer_chain_der()` reads the chain as sent.
+   Fixed in the same delta: out-of-order chains are no longer "incomplete"; self-signed
+   roots' signature hashes are ignored; weakest link by security strength (#13).
+   `tests/test_chain_extraction.py` uses local TLS servers with generated 2- and 3-cert
+   chains. Chain data refreshes on the next scan of each domain;
+   `scripts/reassess_all.py` applies only the scoring part to stored blobs.
 5. **`primary_port` is hard-coded to 443** in `_scan_domain`. Chain, cipher
    and group enumeration always probe 443, so mail-only hosts (25/465/587)
    never get offered-group data and are graded on the "negotiated" basis;
@@ -1607,6 +1613,11 @@ by the CBOM delivery. The plan is to fix them as separate deltas.
    averaged in, TLS versions and suites were unioned, and the certificate expiry came
    from the oldest scan (possible false "EXPIRED" findings).
    **Fixed — delta 03.** It now scores the newest probed run only.
+13. **Chain weakest-link penalty compared raw key sizes** (found while fixing #4).
+   `_assess_chain` subtracted 20 for `weakest_link_bits < 2048`, so every ECDSA P-256/
+   P-384 or Ed25519 certificate was scored as weaker than RSA-2048.
+   **Fixed — delta 07.** `chain_validator.security_strength()` (SP 800-57) is used
+   instead; old blobs are handled by `weakest_strength()`.
 
 ---
 
@@ -2045,7 +2056,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **668 tests** (597 at v1.12.0 + 71 added since). All pass
+Current suite: **680 tests** (597 at v1.12.0 + 83 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

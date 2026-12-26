@@ -138,6 +138,24 @@ This project uses [Semantic Versioning](https://semver.org/).
   (`Database.latest_network_scans_for`), which the response names as
   `probed_run_id` / `probed_at`. This also stops the endpoint from loading every
   raw scan of every run to return five.
+- **Certificate chain analysis only saw the leaf** (§8.8 #4). On Python 3.13,
+  `get_verified_chain()` returns DER bytes, so the `.public_bytes()` call failed
+  and the code silently fell back to the leaf. Intermediate and root checks never
+  ran in production. `chain_validator` now reads the chain as sent
+  (`get_unverified_chain()`; on Python 3.10–3.12 the private `_sslobj` method).
+  Turning the full chain on exposed three latent errors, which are fixed here:
+  - out-of-order chains were reported as "incomplete" (high); they are now
+    complete but unordered (low);
+  - a self-signed root's own SHA-1/MD5 signature counted as a broken CA hash.
+    That signature is never verified; the root's key still counts;
+  - the weakest-link penalty compared raw key sizes across key types, so every
+    ECDSA or Ed25519 certificate (256 < 2048) lost 20 chain points. It now
+    compares SP 800-57 security strength: RSA-1024 −20, RSA-2048/P-224 −5,
+    RSA-3072+/P-256+/Ed25519 0. **Chain scores of ECDSA sites rise.** Old chain
+    blobs are rescored the same way by `scripts/reassess_all.py`.
+  `ChainAnalysis` adds `weakest_link_strength` and `root_ca`. The domain view
+  now shows the root, HTML-escaped because it comes from the server's
+  certificate.
 
 ### Notes
 - No schema change (still v18; v19 reserved for TOTP). Export reads are

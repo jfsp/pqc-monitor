@@ -2116,7 +2116,7 @@ function renderDomainFull() {
     <div style="font-size:.8rem;margin-bottom:1.5rem">
       Chain length: <span style="color:var(--text)">${chain.chain_length??'—'}</span>
       · Complete: <span style="color:${chain.chain_complete?'var(--ready)':'var(--critical)'}">${chain.chain_complete?'yes':'no'}</span>
-      ${chain.root_ca?` · Root: <span style="color:var(--text)">${chain.root_ca}</span>`:''}
+      ${chain.root_ca?` · Root: <span style="color:var(--text)">${esc(chain.root_ca)}</span>`:''}
     </div>` : '';
 
   // ── SSL Labs panel ──

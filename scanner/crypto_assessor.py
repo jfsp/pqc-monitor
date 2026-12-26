@@ -15,6 +15,8 @@ import os
 from typing import Optional
 from dataclasses import dataclass, asdict, field
 
+from scanner.chain_validator import weakest_strength
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -547,10 +549,14 @@ class CryptoAssessor:
         if chain.get("has_weak_root"):
             score -= 10
 
-        weakest = chain.get("weakest_link_bits", 0)
-        if 0 < weakest < 2048:
+        # Weakest non-root key by security strength (SP 800-57): RSA-1024
+        # (80) -20, RSA-2048 / P-224 (112) -5, RSA-3072+ / P-256+ / Ed25519
+        # nothing. Raw key sizes were compared before, which penalised every
+        # ECDSA certificate as weaker than RSA-2048.
+        weakest = weakest_strength(chain)
+        if 0 < weakest < 112:
             score -= 20
-        elif 0 < weakest < 3072:
+        elif 0 < weakest < 128:
             score -= 5
 
         if not chain.get("has_hsts"):

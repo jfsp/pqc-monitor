@@ -5,10 +5,17 @@ Extracts and analyses the full TLS certificate chain, scoring every
 intermediate and root CA for key size, hash algorithm, and validity.
 
 Unlike tls_probe.py which only captures the leaf certificate,
-this module retrieves the complete chain using:
-  1. ssl.SSLSocket.get_verified_chain() (Python 3.10+, OpenSSL 1.1+)
-  2. Fallback: HTTPS request with custom SSL context to capture chain
+this module retrieves the complete chain AS SENT by the server:
+  1. SSLSocket.get_unverified_chain() (public, DER bytes, Python 3.13+), or
+     the private _sslobj.get_unverified_chain() (_ssl.Certificate objects,
+     Python 3.10-3.12)
+  2. Fallback: the leaf only (getpeercert(binary_form=True))
   3. Stores per-cert findings so the assessor can penalise weak CAs
+
+Until 2026-10 the code called get_verified_chain() and then .public_bytes()
+with a cryptography Encoding. On 3.13 the items are already bytes, so it hit
+AttributeError and silently fell back to the leaf: intermediates and roots
+were never analysed (HANDOVER 8.8 #4).
 
 Chain findings that are detected:
   - Leaf cert      : key size, hash alg, expiry, self-signed, SAN coverage
@@ -97,8 +104,11 @@ class ChainAnalysis:
     has_broken_intermediate: bool = False
     has_weak_root: bool = False
     weakest_link_position: int = -1
-    weakest_link_bits: int = 0
+    weakest_link_bits: int = 0          # raw key size of the weakest cert
+    weakest_link_strength: int = 0      # its security strength (bits), see
+                                        # security_strength(); 0 = unknown
     weakest_hash: str = ""
+    root_ca: str = ""                   # CN of the trust anchor (sent or not)
 
     # HTTP security metadata (populated if HTTP headers are fetched)
     has_hsts: bool = False
@@ -267,12 +277,91 @@ def _classify_cert_node(node: CertNode):
         node.weak_key = node.key_size_bits < _WEAK_ECC_BITS
 
 
+def security_strength(key_type: str, bits: int) -> int:
+    """
+    Classical security strength (bits) of a certificate key, after NIST
+    SP 800-57 Part 1 Table 2: RSA/DSA 1024 → 80, 2048 → 112, 3072 → 128,
+    7680 → 192, 15360 → 256; EC → half the field size; Ed25519 → 128,
+    Ed448 → 224. 0 when unknown. Used to find the weakest link of a chain
+    that mixes RSA and ECDSA (raw key sizes are not comparable: P-256 is
+    stronger than RSA-2048).
+    """
+    kt = (key_type or "").upper()
+    try:
+        bits = int(bits or 0)
+    except (TypeError, ValueError):
+        bits = 0
+    if kt in ("RSA", "DSA"):
+        for floor, strength in ((15360, 256), (7680, 192), (3072, 128),
+                                (2048, 112), (1024, 80)):
+            if bits >= floor:
+                return strength
+        return 40 if bits > 0 else 0
+    if kt in ("ECDSA", "EC"):
+        return bits // 2
+    if kt == "ED25519":
+        return 128
+    if kt == "ED448":
+        return 224
+    return 0
+
+
+def weakest_strength(chain: dict) -> int:
+    """
+    Security strength of the weakest non-root certificate of a stored
+    ChainAnalysis dict. Blobs written before 2026-10 have no
+    weakest_link_strength; derive it from their certs.
+    """
+    if not isinstance(chain, dict):
+        return 0
+    if chain.get("weakest_link_strength"):
+        return int(chain["weakest_link_strength"])
+    vals = [security_strength(c.get("key_type"), c.get("key_size_bits"))
+            for c in (chain.get("certs") or [])
+            if isinstance(c, dict) and c.get("role") != "root"]
+    vals = [v for v in vals if v > 0]
+    return min(vals) if vals else 0
+
+
 # ── Chain extraction ──────────────────────────────────────────────────────────
+
+def _peer_chain_der(tls_sock) -> list[bytes]:
+    """
+    Certificates exactly as the server sent them (leaf first), DER-encoded.
+    Python 3.13+: SSLSocket.get_unverified_chain() → list[bytes].
+    Python 3.10-3.12: SSLSocket._sslobj.get_unverified_chain() →
+    list[_ssl.Certificate]. The unverified chain is used on purpose: with
+    CERT_NONE nothing is verified anyway, and the order and completeness of
+    what the server sends is what is being assessed.
+    """
+    fn = getattr(tls_sock, "get_unverified_chain", None)
+    if fn is None:
+        fn = getattr(getattr(tls_sock, "_sslobj", None), "get_unverified_chain", None)
+    if fn is None:
+        return []
+    try:
+        chain = fn() or []
+    except Exception as e:
+        logger.debug(f"get_unverified_chain failed: {e}")
+        return []
+    out: list[bytes] = []
+    for c in chain:
+        if isinstance(c, (bytes, bytearray)):
+            out.append(bytes(c))
+        elif hasattr(c, "public_bytes"):
+            try:
+                import _ssl
+                out.append(c.public_bytes(_ssl.ENCODING_DER))
+            except Exception as e:
+                logger.debug(f"chain cert to DER failed: {e}")
+                return []
+    return out
+
 
 def _extract_chain_ssl(domain: str, port: int,
                         timeout: int) -> Optional[list[bytes]]:
     """
-    Extract the full DER chain using ssl.SSLSocket.
+    Extract the certificate chain as sent by the server.
     Returns list of DER bytes (leaf first) or None on failure.
     """
     ctx = ssl.create_default_context()
@@ -282,17 +371,9 @@ def _extract_chain_ssl(domain: str, port: int,
     try:
         with socket.create_connection((domain, port), timeout=timeout) as sock:
             with ctx.wrap_socket(sock, server_hostname=domain) as tls_sock:
-                # Python 3.10+ / OpenSSL 1.1.1+
-                try:
-                    chain = tls_sock.get_verified_chain()
-                    if chain:
-                        return [c.public_bytes(
-                            __import__("cryptography.hazmat.primitives.serialization",
-                                        fromlist=["Encoding"]).Encoding.DER
-                        ) for c in chain]
-                except AttributeError:
-                    pass
-
+                chain = _peer_chain_der(tls_sock)
+                if chain:
+                    return chain
                 # Fallback: at least get the leaf
                 leaf_der = tls_sock.getpeercert(binary_form=True)
                 return [leaf_der] if leaf_der else None
@@ -302,23 +383,77 @@ def _extract_chain_ssl(domain: str, port: int,
         return None
 
 
+def _issued_by(child: CertNode, parent: CertNode) -> bool:
+    """Name chaining: child's issuer DN is parent's subject DN (CN fallback)."""
+    if child.issuer_dn and child.issuer_dn == parent.subject_dn:
+        return True
+    return bool(child.issuer_cn) and child.issuer_cn == parent.subject_cn
+
+
 def _check_chain_continuity(nodes: list[CertNode]) -> tuple[bool, bool]:
     """
     Returns (chain_complete, chain_ordered).
-    chain_complete: every issuer matches the next cert's subject.
-    chain_ordered:  leaf is first, root is last.
+    chain_complete: every certificate sent is reachable from the leaf by
+                    following issuer → subject links (no unconnected
+                    certificate, i.e. no missing intermediate between them).
+    chain_ordered:  each certificate is issued by the next one in the order
+                    sent. Only meaningful (and only False) for complete chains.
+    A single certificate is reported complete: a leaf sent without its
+    intermediate cannot be told apart from a leaf issued by a root here.
     """
     if len(nodes) <= 1:
         return True, True
 
-    ordered = nodes[0].role == "leaf"
-    complete = True
-    for i in range(len(nodes) - 1):
-        if nodes[i].issuer_dn != nodes[i + 1].subject_dn:
-            # Allow CN-only match as fallback
-            if nodes[i].issuer_cn != nodes[i + 1].subject_cn:
-                complete = False
-    return complete, ordered
+    reached = {0}
+    frontier = [0]
+    while frontier:
+        i = frontier.pop()
+        if nodes[i].is_self_signed:
+            continue
+        for j, cand in enumerate(nodes):
+            if j not in reached and _issued_by(nodes[i], cand):
+                reached.add(j)
+                frontier.append(j)
+    complete = len(reached) == len(nodes)
+    ordered = all(_issued_by(nodes[i], nodes[i + 1]) for i in range(len(nodes) - 1))
+    return complete, (ordered if complete else True)
+
+
+def _aggregate(result: ChainAnalysis, nodes: list[CertNode]):
+    """Chain-level flags from the parsed nodes (in place)."""
+    # Ensure last cert is classified as root if self-signed
+    if nodes and nodes[-1].is_self_signed:
+        nodes[-1].role = "root"
+
+    result.certs = [n.to_dict() for n in nodes]
+    result.chain_complete, result.chain_ordered = _check_chain_continuity(nodes)
+
+    if nodes:
+        top = nodes[-1]
+        result.root_ca = top.subject_cn if top.is_self_signed else top.issuer_cn
+
+    weakest = None
+    for node in nodes:
+        # The signature on a self-signed trust anchor is never verified, so
+        # its hash (often SHA-1 on old roots) is not a weakness. Its key is.
+        anchor = node.is_self_signed and node.role == "root"
+        if node.broken_hash and node.role != "leaf" and not anchor:
+            result.has_broken_intermediate = True
+        if node.weak_hash and node.role != "leaf" and not anchor:
+            result.has_weak_intermediate = True
+        if node.role == "root" and (node.weak_key or (node.broken_hash and not anchor)):
+            result.has_weak_root = True
+        # Weakest key in chain (excluding root — we can't control it),
+        # compared by security strength, not raw key size.
+        if node.role != "root" and node.key_size_bits > 0:
+            strength = security_strength(node.key_type, node.key_size_bits)
+            if strength and (weakest is None or strength < weakest):
+                weakest = strength
+                result.weakest_link_position = node.position
+                result.weakest_link_bits     = node.key_size_bits
+                result.weakest_link_strength = strength
+        if node.broken_hash and not anchor:
+            result.weakest_hash = node.hash_algorithm
 
 
 def _fetch_http_security_headers(domain: str, port: int = 443,
@@ -407,32 +542,7 @@ def analyse_chain(domain: str, port: int = 443,
         if node:
             nodes.append(node)
 
-    # Ensure last cert is classified as root if self-signed
-    if nodes and nodes[-1].is_self_signed:
-        nodes[-1].role = "root"
-
-    result.certs = [n.to_dict() for n in nodes]
-
-    # Chain continuity
-    result.chain_complete, result.chain_ordered = _check_chain_continuity(nodes)
-
-    # Aggregate weakness across chain
-    weakest_bits = 999999
-    for node in nodes:
-        if node.broken_hash and node.role != "leaf":
-            result.has_broken_intermediate = True
-        if node.weak_hash and node.role not in ("leaf",):
-            result.has_weak_intermediate = True
-        if node.role == "root" and (node.weak_key or node.broken_hash):
-            result.has_weak_root = True
-        # Track weakest key in chain (excluding root — we can't control it)
-        if node.role != "root" and node.key_size_bits > 0:
-            if node.key_size_bits < weakest_bits:
-                weakest_bits = node.key_size_bits
-                result.weakest_link_position = node.position
-                result.weakest_link_bits     = node.key_size_bits
-        if node.broken_hash:
-            result.weakest_hash = node.hash_algorithm
+    _aggregate(result, nodes)
 
     # HTTP security headers
     if check_http_headers and port in (443, 8443):
@@ -485,7 +595,8 @@ def chain_findings(analysis: ChainAnalysis) -> list[dict]:
         cn   = cert.get("subject_cn", "?")
         pos  = cert.get("position", 0)
 
-        if cert.get("broken_hash") and role != "leaf":
+        if cert.get("broken_hash") and role != "leaf" and not (
+                role == "root" and cert.get("is_self_signed")):
             findings.append({
                 "severity": "critical",
                 "category": "chain",

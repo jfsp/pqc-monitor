@@ -1,0 +1,11 @@
+# Never bake secrets, scan data or accounts into an image layer.
+.git
+.venv
+.env
+.env.*
+config/config.yaml
+data/*.db*
+data/*.log
+data/scans
+data/trends
+**/__pycache__

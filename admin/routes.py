@@ -478,12 +478,11 @@ def api_set_user_orgs(uid):
 @admin_bp.route("/api/audit-log")
 @require_admin
 def api_audit_log():
-    limit   = min(int(request.args.get("limit", 200)), 1000)
-    user_id = request.args.get("user_id")
+    # type=int: a malformed value falls back to the default instead of a 500.
+    # The lower bound matters: LIMIT -1 means "no limit" in SQLite.
+    limit   = max(1, min(request.args.get("limit", 200, type=int), 1000))
     events  = _store().get_audit_log(
-        limit=limit,
-        user_id=int(user_id) if user_id else None
-    )
+        limit=limit, user_id=request.args.get("user_id", type=int))
     return jsonify([e.to_dict() for e in events])
 
 

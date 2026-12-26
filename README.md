@@ -196,7 +196,7 @@ cd pqc-monitor
 source .venv/bin/activate
 python3 pqc_monitor.py dashboard
 # Open http://localhost:5000
-# Login: admin / changeme123
+# Login: admin / password logged at the first start (or set PQC_ADMIN_PASSWORD before)
 ```
 
 ---
@@ -352,11 +352,15 @@ logging:
 
 After starting the services, navigate to `https://your.domain.example`.
 
-**Default credentials:** `admin` / `changeme123`
+**First login:** user `admin`. The initial password is random, logged once at
+the first start, and must be changed at first login:
 
-> ⚠️ **Change this immediately.** Click your username → *Password* or use
-> the admin panel → Edit user → Reset password (optionally forcing a change at
-> next login). If the optional mailer is configured, users can also reset their
+```bash
+sudo journalctl -u pqc-monitor-web | grep 'Initial admin'
+```
+
+> To choose it yourself, set `PQC_ADMIN_PASSWORD` (10 characters or more) in the
+> environment file before the first start and remove it afterwards. If the optional mailer is configured, users can also reset their
 > own password from the **Forgot password?** link on the login page.
 
 ---
@@ -373,6 +377,7 @@ Key settings:
 | `scanning.timeout` | `10` | Seconds per connection attempt |
 | `scanning.max_workers` | `20` | Parallel scan threads |
 | `scanning.ports` | `[443,8443,465,993,995,636,5061]` | Direct-TLS ports to probe |
+| `scanning.allow_private_addresses` | `false` | Scan names that resolve to private, loopback or link-local addresses. Only for internal deployments |
 | `scanning.use_starttls` | `true` | Also probe STARTTLS ports (25/587/2525/143/110) |
 | `scheduler.default_interval_days` | `90` | Present in the example config but not currently read; the auto schedules default to 30 days (`schedule_audit.py --interval-days`) and `schedule --interval` sets its own |
 | `guidelines.active` | all three | Which guideline files to apply |

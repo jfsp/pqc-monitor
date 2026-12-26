@@ -25,6 +25,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+os.environ.setdefault("PQC_ADMIN_PASSWORD", "changeme123")
 
 from reports import cbom as C  # noqa: E402
 

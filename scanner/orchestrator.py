@@ -30,6 +30,7 @@ from scanner.tls_probe import probe_tls
 from scanner.group_enum import enumerate_groups
 from scanner.starttls_probe import probe_starttls
 from scanner.service_discovery import (
+    non_public_addresses,
     discover_tls_services, get_tlsa_records, check_dnssec, STARTTLS_PORTS,
     TLS_PORTS, STARTTLS_PROTOCOL,
 )
@@ -134,6 +135,7 @@ class ScanOrchestrator:
         self.timeout      = cfg.get("timeout", 10)
         self.max_workers  = cfg.get("max_workers", 20)
         self.use_starttls = cfg.get("use_starttls", True)
+        self.allow_private = bool(cfg.get("allow_private_addresses", False))
         self.do_chain     = cfg.get("chain_analysis", True)
         self.do_cipher_enum = cfg.get("cipher_enum", True)
         self.do_cdn       = cfg.get("cdn_detection", True)
@@ -235,6 +237,20 @@ class ScanOrchestrator:
     def _scan_domain(self, domain: str, run_id: str, use_shodan: bool):
         """Full scan pipeline for one domain."""
         results = []
+
+        # ── 0. Internal addresses are off limits unless enabled ───
+        blocked = [] if self.allow_private else non_public_addresses(domain)
+        if blocked:
+            logger.warning(
+                f"{domain!r} resolves to non-public address(es) "
+                f"{', '.join(blocked)}: not scanned "
+                f"(scanning.allow_private_addresses is off)")
+            self.db.save_scan_result(run_id, {
+                "domain": domain, "port": 0, "success": False,
+                "error": "non_public_address"})
+            self.db.save_assessment(run_id, self.assessor.assess_domain(
+                domain, [], service_type=_port_to_service_type(443)).to_dict())
+            return
 
         # ── 1. Shodan ─────────────────────────────────────────────
         if use_shodan and self.shodan.available:

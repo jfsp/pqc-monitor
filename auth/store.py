@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import re
 import secrets
 import sqlite3
@@ -109,21 +110,34 @@ class AuthStore:
             """)
 
     def _ensure_default_admin(self):
-        """Create the default admin account if no users exist."""
+        """
+        Create the first admin account if no users exist. Its password is
+        PQC_ADMIN_PASSWORD, or a random one that is logged once and must be
+        changed at first login. There is no built-in default password.
+        """
         with self._connect() as conn:
             count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-        if count == 0:
-            self.create_user(
+        if count:
+            return
+        chosen = os.environ.get("PQC_ADMIN_PASSWORD", "")
+        password = chosen or secrets.token_urlsafe(12)
+        try:
+            user = self.create_user(
                 username="admin",
                 email="admin@localhost",
-                password="changeme123",
+                password=password,
                 role=ROLE_ADMIN,
                 full_name="System Administrator",
             )
+        except sqlite3.IntegrityError:
+            return   # another Gunicorn worker created it first
+        if chosen:
+            logger.warning("Initial admin created with PQC_ADMIN_PASSWORD.")
+        else:
+            self.set_must_change_password(user.id, True)
             logger.warning(
-                "Default admin created: username=admin password=changeme123 — "
-                "CHANGE THIS IMMEDIATELY in production."
-            )
+                "Initial admin created: username=admin password=%s "
+                "(shown once, must be changed at first login)", password)
 
     # ── User CRUD ─────────────────────────────────────────────────────────────
 
@@ -279,6 +293,17 @@ class AuthStore:
                 (self._hash_token(raw_token), now)
             ).fetchone()
         return row["user_id"] if row else None
+
+    def reset_requested_recently(self, user_id: int, seconds: int = 120) -> bool:
+        """True if a reset link was created for this user in the last `seconds`."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM password_reset_tokens "
+                "WHERE user_id=? AND created_at > ? LIMIT 1",
+                (user_id, cutoff)
+            ).fetchone()
+        return row is not None
 
     def consume_reset_token(self, raw_token: str) -> Optional[int]:
         """
@@ -471,11 +496,9 @@ class AuthStore:
         Tracks failed attempts and enforces account lockout.
         """
         user = self.get_user_by_username(username)
-        if not user:
+        if not user or not user.is_active:
             # Flatten timing / avoid username enumeration.
             check_password_hash(self._DUMMY_HASH, password)
-            return None
-        if not user.is_active:
             return None
 
         with self._connect() as conn:
@@ -489,7 +512,8 @@ class AuthStore:
         now = datetime.now(timezone.utc).isoformat()
 
         if locked_until and locked_until > now:
-            logger.warning(f"Login blocked (locked): {username}")
+            logger.warning(f"Login blocked (locked): {user.username!r}")
+            check_password_hash(self._DUMMY_HASH, password)   # same timing
             return None
 
         if not check_password_hash(user.password_hash, password):
@@ -503,7 +527,7 @@ class AuthStore:
                         "UPDATE users SET failed_logins=?, locked_until=? WHERE id=?",
                         (new_failed, until, user.id)
                     )
-                logger.warning(f"Account locked after {new_failed} failures: {username}")
+                logger.warning(f"Account locked after {new_failed} failures: {user.username!r}")
             else:
                 with self._connect() as conn:
                     conn.execute(
@@ -567,7 +591,8 @@ class AuthStore:
                 "INSERT INTO audit_log "
                 "(user_id, username, action, resource, ip_address, "
                 "user_agent, timestamp, detail) VALUES (?,?,?,?,?,?,?,?)",
-                (user_id, username, action, resource,
+                # username can come from an anonymous login attempt
+                (user_id, username[:128], action[:64], resource[:512],
                  ip_address[:128], user_agent[:256], ts, detail[:512])
             )
 

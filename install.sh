@@ -94,8 +94,7 @@ if [ "$PRODUCTION" = false ]; then
     echo "  source .venv/bin/activate"
     echo "  python3 pqc_monitor.py dashboard"
     echo "  → http://localhost:5000"
-    echo "  → Default admin: username=admin  password=changeme123"
-    echo "  ⚠  Change the default password at first login!"
+    echo "  → User: admin. Password: PQC_ADMIN_PASSWORD, or see the log of the first start"
     echo ""
     exit 0
 fi
@@ -243,6 +242,6 @@ echo "     sudo systemctl status pqc-monitor-web"
 echo "     sudo systemctl status pqc-monitor-scheduler"
 echo "     journalctl -u pqc-monitor-web -f"
 echo ""
-echo "  Default admin: username=admin  password=changeme123"
-echo "  ⚠  CHANGE THIS IMMEDIATELY after first login at /change-password"
+echo "  First login: user admin; the initial password is logged once at first start:"
+echo "     sudo journalctl -u pqc-monitor-web | grep 'Initial admin'"
 echo ""

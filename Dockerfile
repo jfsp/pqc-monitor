@@ -3,7 +3,9 @@
 # AI-assisted development: portions generated with Claude (Anthropic)
 #
 # Build:  docker build -t pqc-monitor .
-# Run:    docker run -p 5000:5000 -v $(pwd)/data:/app/data pqc-monitor
+# Run:    docker run -p 127.0.0.1:5000:5000 -e PQC_SECRET_KEY=<random> \
+#             -v $(pwd)/data:/app/data -v $(pwd)/config:/app/config pqc-monitor
+#         (needs config/config.yaml: copy config.yaml.example)
 # Seed:   docker run pqc-monitor python3 tests/seed_demo_data.py
 
 FROM python:3.12-slim
@@ -32,5 +34,6 @@ EXPOSE 5000
 
 ENV PYTHONUNBUFFERED=1
 
-# Default: run dashboard
-CMD ["python3", "pqc_monitor.py", "dashboard", "--", "--host", "0.0.0.0"]
+# One worker: the login rate limit is kept in memory per process.
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "4", \
+     "--timeout", "120", "--access-logfile", "-", "app_factory:create_app()"]

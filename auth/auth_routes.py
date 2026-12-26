@@ -10,7 +10,9 @@ AI-assisted development: portions generated with Claude (Anthropic)
 """
 
 import logging
+import threading
 import time
+from html import escape
 from urllib.parse import urlparse
 
 from flask import (
@@ -94,7 +96,7 @@ def login():
             if user:
                 login_user(user)
                 _audit("login", resource="", detail=f"ip={ip}")
-                logger.info(f"Login OK: {username} from {ip}")
+                logger.info(f"Login OK: {user.username!r} from {ip}")
 
                 # Forced password change (admin-set temp password / reset policy)
                 if getattr(user, "must_change_password", False):
@@ -113,7 +115,7 @@ def login():
                         user_agent=request.headers.get("User-Agent", "")[:256],
                         detail="bad credentials",
                     )
-                logger.warning(f"Login failed: {username} from {ip}")
+                logger.warning(f"Login failed: {username[:64]!r} from {ip}")
 
     return render_template_string(_LOGIN_HTML, error=error, next_url=next_url,
                                    version=_get_version(),
@@ -176,6 +178,45 @@ _GENERIC_FORGOT_MSG = ("If an account matches that identifier, a password "
                        "reset link has been sent.")
 
 
+def _send_reset_link(store, mailer, user, ip: str, ttl: int, link_tpl: str):
+    """
+    Create the token and e-mail the link. Runs in a thread: SMTP takes seconds,
+    and waiting for it in the request showed which accounts exist. One link per
+    account every two minutes, so the form cannot flood a mailbox or keep
+    cancelling the link the user is about to open.
+    """
+    try:
+        store.purge_expired_reset_tokens()
+        if store.reset_requested_recently(user.id):
+            store.log(user_id=user.id, username=user.username,
+                      action="password_reset_requested",
+                      ip_address=ip, detail="not sent (repeated)")
+            return
+        link = link_tpl.replace("TOKEN", store.create_reset_token(
+            user.id, ttl_minutes=ttl, request_ip=ip))
+        text = (
+            f"A password reset was requested for your PQC-Monitor "
+            f"account ({user.username}).\n\n"
+            f"Reset your password (link valid for {ttl} minutes, "
+            f"single use):\n{link}\n\n"
+            f"If you did not request this, ignore this email; your "
+            f"password will not change.\n"
+        )
+        html = (
+            f"<p>A password reset was requested for your PQC-Monitor "
+            f"account (<strong>{escape(user.username)}</strong>).</p>"
+            f"<p><a href=\"{escape(link)}\">Reset your password</a> "
+            f"(valid {ttl} minutes, single use).</p>"
+            f"<p>If you did not request this, ignore this email.</p>"
+        )
+        ok = mailer.send(user.email, "PQC-Monitor password reset", text, html)
+        store.log(user_id=user.id, username=user.username,
+                  action="password_reset_requested", ip_address=ip,
+                  detail="link emailed" if ok else "mail failed")
+    except Exception:
+        logger.exception("Password reset e-mail failed")
+
+
 @auth_bp.route("/forgot", methods=["GET", "POST"])
 def forgot_password():
     error = None
@@ -206,29 +247,10 @@ def forgot_password():
 
             if user and user.is_active and mailer and mailer.enabled and base:
                 ttl = int(current_app.config.get("RESET_TOKEN_TTL_MIN", 45))
-                raw = store.create_reset_token(user.id, ttl_minutes=ttl,
-                                               request_ip=ip)
-                link = f"{base}{url_for('auth_bp.reset_password', token=raw)}"
-                subject = "PQC-Monitor password reset"
-                text = (
-                    f"A password reset was requested for your PQC-Monitor "
-                    f"account ({user.username}).\n\n"
-                    f"Reset your password (link valid for {ttl} minutes, "
-                    f"single use):\n{link}\n\n"
-                    f"If you did not request this, ignore this email; your "
-                    f"password will not change.\n"
-                )
-                html = (
-                    f"<p>A password reset was requested for your PQC-Monitor "
-                    f"account (<strong>{user.username}</strong>).</p>"
-                    f"<p><a href=\"{link}\">Reset your password</a> "
-                    f"(valid {ttl} minutes, single use).</p>"
-                    f"<p>If you did not request this, ignore this email.</p>"
-                )
-                mailer.send(user.email, subject, text, html)
-                store.log(user_id=user.id, username=user.username,
-                          action="password_reset_requested",
-                          ip_address=ip, detail="link emailed")
+                link_tpl = base + url_for("auth_bp.reset_password", token="TOKEN")
+                threading.Thread(
+                    target=_send_reset_link, name="reset-mail",
+                    args=(store, mailer, user, ip, ttl, link_tpl)).start()
             elif user and store:
                 # Mailer off, no base_url or inactive account: record the
                 # attempt, send nothing.

@@ -24,6 +24,7 @@ import unittest
 from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+os.environ.setdefault("PQC_ADMIN_PASSWORD", "changeme123")
 
 from data.database import Database
 from data.migrations import apply_migrations

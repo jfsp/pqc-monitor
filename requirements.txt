@@ -3,7 +3,6 @@
 
 # Web framework & dashboard
 flask>=3.0.0
-flask-cors>=4.0.0
 
 # TLS/SSL probing
 cryptography>=42.0.0

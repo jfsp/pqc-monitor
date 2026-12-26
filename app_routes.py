@@ -14,6 +14,7 @@ AI-assisted development: portions generated with Claude (Anthropic)
 import json
 import logging
 import os
+import re
 import sys
 
 from flask import (
@@ -1089,6 +1090,16 @@ def api_add_schedule():
 # Community & Group Report API
 # ══════════════════════════════════════════════════════════════════════════════
 
+def _download(data, kind: str, name: str, ext: str) -> Response:
+    """Group report as an audited attachment. `name` may come from the URL, so
+    only safe characters reach the header."""
+    _audit("report.export", resource=f"{kind}:{name}", detail=f"format={ext}")
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "_", name).strip("_")[:80] or "report"
+    return Response(
+        data, mimetype={"csv": "text/csv", "pdf": "application/pdf"}[ext],
+        headers={"Content-Disposition": f'attachment; filename="{kind}_{slug}.{ext}"'})
+
+
 @app_bp.route("/api/communities")
 @require_auth
 def api_communities():
@@ -1137,11 +1148,7 @@ def api_community_report_csv(cid):
     rows   = db.get_community_aggregate(cid)
     report = build_report(comm["name"], "Community", rows)
     csv_data = export_csv(report)
-    fname = f"community_{comm['name'].replace(' ','_')}.csv"
-    return current_app.response_class(
-        csv_data, mimetype="text/csv",
-        headers={"Content-Disposition": f"attachment; filename={fname}"}
-    )
+    return _download(csv_data, "community", comm["name"], "csv")
 
 
 @app_bp.route("/api/communities/<int:cid>/report.pdf")
@@ -1162,11 +1169,7 @@ def api_community_report_pdf(cid):
         pdf_bytes = export_pdf(report)
     except ImportError as e:
         return jsonify({"error": str(e)}), 503
-    fname = f"community_{comm['name'].replace(' ','_')}.pdf"
-    return current_app.response_class(
-        pdf_bytes, mimetype="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename={fname}"}
-    )
+    return _download(pdf_bytes, "community", comm["name"], "pdf")
 
 
 @app_bp.route("/api/regions")
@@ -1205,11 +1208,7 @@ def api_region_report_csv(region):
     rows     = db.get_region_aggregate(region, allowed_org_ids=_allowed_org_ids(user, db))
     report   = build_report(region, "Region", rows)
     csv_data = export_csv(report)
-    fname    = f"region_{region.replace(' ','_')}.csv"
-    return current_app.response_class(
-        csv_data, mimetype="text/csv",
-        headers={"Content-Disposition": f"attachment; filename={fname}"}
-    )
+    return _download(csv_data, "region", region, "csv")
 
 
 
@@ -1259,11 +1258,7 @@ def api_country_report_csv(country_code):
     rows     = db.get_country_aggregate(country_code, allowed_org_ids=_allowed_org_ids(user, db))
     report   = build_report(label, "Country", rows)
     csv_data = export_csv(report)
-    fname    = f"country_{country_code.upper()}.csv"
-    return current_app.response_class(
-        csv_data, mimetype="text/csv",
-        headers={"Content-Disposition": f"attachment; filename={fname}"}
-    )
+    return _download(csv_data, "country", country_code.upper(), "csv")
 
 
 @app_bp.route("/api/countries/<string:country_code>/report.pdf")
@@ -1283,11 +1278,7 @@ def api_country_report_pdf(country_code):
         pdf_bytes = export_pdf(report)
     except ImportError as e:
         return jsonify({"error": str(e)}), 503
-    fname = f"country_{country_code.upper()}.pdf"
-    return current_app.response_class(
-        pdf_bytes, mimetype="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename={fname}"}
-    )
+    return _download(pdf_bytes, "country", country_code.upper(), "pdf")
 
 @app_bp.route("/api/regions/<path:region>/report.pdf")
 @require_community_manager
@@ -1302,11 +1293,7 @@ def api_region_report_pdf(region):
         pdf_bytes = export_pdf(report)
     except ImportError as e:
         return jsonify({"error": str(e)}), 503
-    fname = f"region_{region.replace(' ','_')}.pdf"
-    return current_app.response_class(
-        pdf_bytes, mimetype="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename={fname}"}
-    )
+    return _download(pdf_bytes, "region", region, "pdf")
 
 
 @app_bp.route("/api/me")

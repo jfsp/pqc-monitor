@@ -1700,6 +1700,42 @@ Tests: `tests/test_security_exfiltration.py`.
 | S1.7 | Medium | Missing or invalid `config.yaml` → empty database with the default admin | Fail closed |
 | S1.8 | Low | No `Cache-Control` on per-user data. Cloudflare caches `*.csv` and `*.pdf` by default; only the `Set-Cookie` header prevented it | `no-store` |
 
+**Delta S2 — hardening.** Tests: `tests/test_security_hardening.py`.
+
+| # | Severity | Finding | Fix |
+|---|----------|---------|-----|
+| S2.1 | High (Docker only) | `docker-compose.yml` started the legacy `dashboard/app.py` app: no login, CORS `*`, port 5000 on every interface | Gunicorn + `app_factory`; localhost only; CORS removed; the legacy module refuses to run on its own |
+| S2.2 | Medium (new installs) | Default password `changeme123` with no forced change | `PQC_ADMIN_PASSWORD` or random + forced change |
+| S2.3 | Medium | Account enumeration by response time: SMTP inside the `/forgot` request; no hash for disabled or locked accounts. No limit per account on reset e-mails | Background thread, equal hashing, one link per 2 min |
+| S2.4 | Medium | A scanned domain's DNS could point the scanner at localhost, the metadata service or the internal network | `non_public_addresses()` check in `_scan_domain`; `scanning.allow_private_addresses` |
+| S2.5 | Medium | Third-party script (cdnjs, no integrity hash) with full access to an admin session | Own copy from the npm package, `/assets/vendor/` |
+| S2.6 | Low | Endless or dripping STARTTLS reply held a scan thread and grew memory | Size and time limits |
+| S2.7 | Low | Anonymous login names stored without a length limit (disk) and logged raw (forged log lines) | Truncate, `%r`, `MAX_CONTENT_LENGTH` |
+| S2.8 | Low | CSV formula injection; URL text in `Content-Disposition`; group report downloads not audited | `csv_safe()`, `_download()` |
+| S2.9 | Low | E-mail addresses in the journal; HTTP 500 and unlimited rows on bad audit-log parameters | Removed; validated |
+
+Checked and found sound: SQL (parameterised; the f-strings only build column
+allow-lists and placeholders), CSRF guard, password hashing, reset tokens
+(hashed, single use, expiring), RBAC on every `/admin` and `/app` route,
+`yaml.safe_load`, no shell execution or unsafe deserialisation, CBOM export
+scoping and file name.
+
+**Open (accepted or needs a decision):**
+- The CSP still needs `'unsafe-inline'` (inline handlers), so it does not stop
+  an XSS that gets past `esc()`. Fix together with [T4-4].
+- Reset tokens are part of the URL, so nginx, Gunicorn and Cloud Logging record
+  them. They are single use and expire after 45 minutes.
+- `audit_log` holds usernames, IP addresses and user agents with no retention
+  limit.
+- Ten wrong passwords lock an account for 15 minutes, and one more extends it:
+  anyone who knows a username can keep it locked. 2FA (UM-2) allows a softer rule.
+- S2.4 resolves the name before connecting; a DNS answer that changes in between
+  (rebinding) is not caught.
+- `.env.example` in this repository is HomeNet Tracker's file (placeholders
+  only). Remove it.
+- `test_low_fixes…test_one_row_per_domain` fails on the audited tree:
+  `get_latest_assessments()` has lost the delta 12 de-duplication again (P3 class).
+
 Rules for new code:
 - Every value inside an `innerHTML` template goes through `esc()`, wherever it
   comes from. A test fails on raw `${obj.field}` after a tag or quote; numeric
@@ -1713,7 +1749,7 @@ Rules for new code:
 ### 9.1 The two Flask apps in dashboard/app.py
 
 `dashboard/app.py` contains **two** `create_app()` implementations:
-- Legacy one (used by `pqc_monitor.py dashboard` for dev)
+- Legacy one: no authentication, unit tests only (§8.9 S2.1). Never expose it
 - `app_factory.create_app()` is the production entry point
 
 **Always work in `app_factory.py` + `app_routes.py` + `admin/routes.py`.**
@@ -1726,11 +1762,11 @@ All views are siblings inside `<div class="main">`. A missing `</div>` causes
 all subsequent views to inherit `display:none`. Verify after edits:
 
 ```python
-python3 -c "
+PQC_ADMIN_PASSWORD=check-password python3 -c "
 from app_factory import create_app
 app = create_app({'db_path':'/tmp/check.db','https_enabled':False})
 c = app.test_client()
-c.post('/login', data={'username':'admin','password':'changeme123'}, follow_redirects=True)
+c.post('/login', data={'username':'admin','password':'check-password'}, follow_redirects=True)
 body = c.get('/app/').data.decode()
 main_open = body.find('<div class=\"main\">')
 depth = 0; view_depths = {}; i = main_open
@@ -1775,6 +1811,9 @@ firewalled). If nginx also accepts direct connections, use nginx `real_ip`
 CF-Connecting-IP;`) and keep the default X-Real-IP: nginx then honours the header
 only from cloudflared. The login limiter is still in memory per Gunicorn worker
 (2 workers → effectively 2× the limit).
+
+**Static files** live in `static/` and are served under `/assets/` (not `/static/`,
+which the sample nginx config aliases). They need no login: never put data there.
 
 ### 9.5 Domain-list scoping in new endpoints
 
@@ -2154,7 +2193,7 @@ source .venv/bin/activate
 python3 -m unittest discover -s tests -p 'test_*.py'
 python3 -m unittest tests.test_auth -v   # specific module
 python3 tests/seed_demo_data.py --runs 3  # seed demo data
-python3 pqc_monitor.py dashboard          # → http://localhost:5000  admin/changeme123
+python3 pqc_monitor.py dashboard          # → http://localhost:5000  admin / PQC_ADMIN_PASSWORD, else see the log
 ```
 
 ---

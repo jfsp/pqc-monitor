@@ -17,6 +17,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+os.environ.setdefault("PQC_ADMIN_PASSWORD", "changeme123")
 
 from data.trends import (
     compute_trends, choose_granularity, floor_ts, next_ts, bucket_count,

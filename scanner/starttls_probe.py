@@ -11,6 +11,7 @@ AI-assisted development: portions generated with Claude (Anthropic)
 """
 
 import ssl
+import time
 import socket
 import logging
 from datetime import datetime, timezone
@@ -34,11 +35,19 @@ _PORT_PROTOCOL = {
 _POP3_STARTTLS = b"STLS\r\n"
 
 
+# Limits on what a scanned (untrusted) server may send: without them an endless
+# or very slow banner kept a scan thread busy and grew the buffer for ever.
+_MAX_LINE = 4096          # RFC 5321 reply lines are at most 512 octets
+_MAX_REPLY = 64 * 1024
+
+
 def _recv_line(sock: socket.socket, timeout: float = 5.0) -> bytes:
     """Read until CRLF with a simple byte-at-a-time loop (small banners)."""
     buf = b""
     sock.settimeout(timeout)
-    while not buf.endswith(b"\n"):
+    deadline = time.monotonic() + 2 * timeout
+    while (not buf.endswith(b"\n") and len(buf) < _MAX_LINE
+           and time.monotonic() < deadline):
         try:
             c = sock.recv(1)
             if not c:
@@ -65,7 +74,8 @@ def _recv_multiline(sock: socket.socket, timeout: float = 3.0,
     """
     buf = b""
     sock.settimeout(timeout)
-    while True:
+    deadline = time.monotonic() + 4 * timeout
+    while len(buf) < _MAX_REPLY and time.monotonic() < deadline:
         line = _recv_line(sock, timeout)
         buf += line
         if not line:

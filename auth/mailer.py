@@ -60,7 +60,7 @@ class Mailer:
     def send(self, to_addr: str, subject: str,
              text_body: str, html_body: str | None = None) -> bool:
         if not self.enabled:
-            logger.info("Mailer disabled; not sending to %s", to_addr)
+            logger.info("Mailer disabled; not sending")
             return False
         if not to_addr:
             return False
@@ -78,7 +78,7 @@ class Mailer:
                 self._send_relay(msg)
             else:
                 self._send_local(msg)
-            logger.info("Mail sent to %s (mode=%s)", to_addr, self.mode)
+            logger.info("Mail sent (mode=%s)", self.mode)   # no address: PII
             return True
         except Exception as exc:                       # noqa: BLE001
             logger.warning("Mail send failed (mode=%s): %s", self.mode, exc)

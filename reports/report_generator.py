@@ -22,6 +22,14 @@ logger = logging.getLogger(__name__)
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+def csv_safe(value):
+    """Prefix text that a spreadsheet would run as a formula (OWASP CSV
+    injection). Numbers are left alone."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
 def _load_assessments(db, run_id: Optional[str] = None, domains=None) -> list:
     """Latest assessment per domain (or of one run). `domains` (iterable)
     restricts the rows — callers pass the requesting user's visible domains;
@@ -126,7 +134,7 @@ def export_csv(db, run_id: Optional[str] = None, domains=None) -> str:
         guidelines = a.get("guidelines_used") or []
         key_types = a.get("key_types") or []
 
-        writer.writerow({
+        row = {
             "domain":           a.get("domain", ""),
             "score":            a.get("score", 0),
             "level":            a.get("level", ""),
@@ -141,7 +149,8 @@ def export_csv(db, run_id: Optional[str] = None, domains=None) -> str:
             "high_findings":    high,
             "medium_findings":  med,
             "finding_messages": messages,
-        })
+        }
+        writer.writerow({k: csv_safe(v) for k, v in row.items()})
 
     return buf.getvalue()
 

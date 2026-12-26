@@ -34,6 +34,25 @@ This project uses [Semantic Versioning](https://semver.org/).
   `object-src`, `base-uri`, `form-action` and `frame-ancestors`.
 - Gunicorn refuses to start when `config/config.yaml` is missing or unreadable
   (it used to start on an empty database with the default admin account).
+- No built-in admin password any more. On an empty database the `admin` user gets
+  `PQC_ADMIN_PASSWORD`, or a random password that is logged once and must be
+  changed at first login.
+- `/forgot` sends the e-mail in the background and disabled or locked accounts
+  cost the same time as unknown ones, so neither form shows which accounts
+  exist. One reset link per account every two minutes.
+- **`scanning.allow_private_addresses`** (default `false`): names that resolve to
+  private, loopback or link-local addresses are not scanned; a warning is logged.
+- Limits: 2 MB request bodies, audit log field lengths and parameters, and
+  STARTTLS replies from scanned servers.
+- CSV exports neutralise spreadsheet formulas; report file names are sanitised;
+  group report downloads are written to the audit log.
+- Chart.js 4.4.1 is served by the application (`/assets/vendor/`) and cdnjs is
+  removed from the CSP.
+- `docker-compose.yml` ran the old dashboard without authentication and with CORS
+  open to any site. Docker now runs the authenticated application under Gunicorn,
+  published on localhost only. `flask-cors` is no longer needed. New
+  `.dockerignore` keeps secrets and databases out of the image.
+- User e-mail addresses are no longer written to the service log.
 
 ### Added
 - **CBOM export per organisation.** An organisation's cryptographic inventory

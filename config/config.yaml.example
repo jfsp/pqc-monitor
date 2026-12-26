@@ -19,6 +19,10 @@ scanning:
   # STARTTLS ports (25 SMTP, 587/2525 submission, 143 IMAP, 110 POP3) are
   # probed automatically via protocol upgrade when use_starttls is true.
   use_starttls: true
+  # Names that resolve to private, loopback or link-local addresses are not
+  # scanned (a warning is logged): their DNS is not under your control. Set to
+  # true only for an internal deployment.
+  allow_private_addresses: false
   user_agent: "PQCMonitor/1.0 (security research; non-intrusive)"
 
 dashboard:

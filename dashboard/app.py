@@ -16,11 +16,6 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from flask import Flask, jsonify, request, render_template_string
-try:
-    from flask_cors import CORS
-    _HAS_CORS = True
-except ImportError:
-    _HAS_CORS = False
 
 from data.database import Database
 from scanner.orchestrator import ScanOrchestrator
@@ -30,11 +25,12 @@ logger = logging.getLogger(__name__)
 
 
 def create_app(config: dict = None) -> Flask:
+    """
+    Legacy app WITHOUT authentication, kept for the unit tests. Never expose
+    it: app_factory.create_app() is the only entry point.
+    """
     cfg = config or {}
     app = Flask(__name__)
-    app.secret_key = cfg.get("secret_key", "pqcmonitor-dev-key")
-    if _HAS_CORS:
-        CORS(app)
 
     db_path = cfg.get("db_path", "data/pqc_monitor.db")
     db = Database(db_path)
@@ -366,7 +362,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PQC-Monitor — Post-Quantum Cryptography Readiness</title>
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="/assets/vendor/chart-4.4.1.umd.js"></script>
 <style>
 :root {
   --bg: #0a0e1a;
@@ -3563,21 +3559,4 @@ function grExportCbom(orgId) {
 
 
 if __name__ == "__main__":
-    import yaml
-    config_path = os.path.join(os.path.dirname(__file__), "..", "config", "config.yaml")
-    config = {}
-    if os.path.exists(config_path):
-        with open(config_path) as f:
-            raw = yaml.safe_load(f)
-        config = {
-            "db_path": raw.get("database", {}).get("path", "data/pqc_monitor.db"),
-            "secret_key": raw.get("dashboard", {}).get("secret_key", "dev"),
-            "anthropic_api_key": raw.get("ai", {}).get("anthropic_api_key", ""),
-            "shodan_api_key": raw.get("shodan", {}).get("api_key", ""),
-            **raw.get("scanning", {})
-        }
-
-    app = create_app(config)
-    host = raw.get("dashboard", {}).get("host", "127.0.0.1") if config else "127.0.0.1"
-    port = raw.get("dashboard", {}).get("port", 5000) if config else 5000
-    app.run(host=host, port=port, debug=False)
+    sys.exit("This module has no authentication. Use: python3 pqc_monitor.py dashboard")

@@ -10,6 +10,7 @@ Copyright (C) 2024 PQC-Monitor Contributors
 AI-assisted development: portions generated with Claude (Anthropic)
 """
 
+import ipaddress
 import socket
 import logging
 import concurrent.futures
@@ -93,6 +94,26 @@ def _resolve_ip(domain: str) -> Optional[str]:
         return socket.gethostbyname(domain)
     except socket.gaierror:
         return None
+
+
+def non_public_addresses(host: str) -> list[str]:
+    """
+    Addresses of `host` that are not on the public Internet (loopback, private,
+    link-local, ...). A monitored domain's DNS is run by a third party, who
+    could point it at this server or its internal network. Empty when the name
+    does not resolve.
+    """
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError):
+        return []
+    out = set()
+    for info in infos:
+        addr = ipaddress.ip_address(info[4][0].split("%")[0])
+        addr = getattr(addr, "ipv4_mapped", None) or addr
+        if not addr.is_global or addr.is_multicast:
+            out.add(str(addr))
+    return sorted(out)
 
 
 def discover_tls_services(

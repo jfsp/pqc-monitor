@@ -63,6 +63,10 @@ def load_config(config_path: str = None) -> dict:
                            raw.get("shodan", {}).get("api_key", "")),
         "ports": raw.get("scanning", {}).get("ports", [443, 8443, 465, 993, 995, 636]),
         "use_starttls": raw.get("scanning", {}).get("use_starttls", True),
+        # Internal deployments only: scan names that resolve to private,
+        # loopback or link-local addresses.
+        "allow_private_addresses": raw.get("scanning", {}).get(
+            "allow_private_addresses", False),
         "timeout": raw.get("scanning", {}).get("timeout", 10),
         "max_workers": raw.get("scanning", {}).get("max_workers", 20),
         "guidelines": raw.get("guidelines", {}).get("active",
@@ -332,7 +336,8 @@ def dashboard(ctx):
     """Launch the web dashboard (with RBAC).
 
     Opens on http://localhost:5000 by default.
-    Default admin credentials: admin / changeme123 — change on first login.
+    The first start creates the user "admin" with PQC_ADMIN_PASSWORD, or with a
+    random password that is logged once.
     """
     cfg = ctx.obj["config"]
     from app_factory import create_app
@@ -343,8 +348,7 @@ def dashboard(ctx):
 
     click.echo(f"🚀 Dashboard starting at http://{host}:{port}")
     click.echo("   RBAC enabled — login at /login")
-    click.echo("   Default admin: username=admin  password=changeme123")
-    click.echo("   ⚠  Change the default password immediately!")
+    click.echo("   First start: the password of 'admin' is in the log above")
     click.echo("   Press Ctrl+C to stop")
     app.run(host=host, port=port, debug=False)
 

@@ -111,6 +111,7 @@ def build_report(group_name: str, group_type: str,
 
 def export_csv(report: dict) -> str:
     """Render report as CSV string."""
+    from reports.report_generator import csv_safe
     out = io.StringIO()
     w   = csv.writer(out)
     w.writerow([
@@ -125,9 +126,9 @@ def export_csv(report: dict) -> str:
     ])
     for r in report["organisations"]:
         w.writerow([
-            r.get("name", ""),
-            r.get("country", "") or r.get("country_code", "") or "",
-            r.get("sector", ""),
+            csv_safe(r.get("name", "")),
+            csv_safe(r.get("country", "") or r.get("country_code", "") or ""),
+            csv_safe(r.get("sector", "")),
             r.get("domain_count", 0),
             f"{r['avg_score']:.1f}" if r.get("avg_score") is not None else "N/A",
             _level_badge(r.get("avg_score")),

@@ -27,6 +27,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+os.environ.setdefault("PQC_ADMIN_PASSWORD", "changeme123")
 
 # a template value interpolated into a quoted JS string inside an inline
 # handler, e.g. onclick="f('${esc(name)}')" or onclick="f('${u.username}')"

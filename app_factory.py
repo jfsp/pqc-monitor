@@ -82,7 +82,9 @@ def create_app(config: dict = None) -> Flask:
     from app_routes       import app_bp
 
     # ── Flask setup ───────────────────────────────────────────────────────────
-    app = Flask(__name__)
+    # /assets, not /static: the sample nginx config aliases /static/ to a
+    # directory the nginx user cannot read.
+    app = Flask(__name__, static_url_path="/assets")
 
     https_enabled = cfg.get("https_enabled", cfg.get("cookie_secure", False))
 
@@ -126,6 +128,7 @@ def create_app(config: dict = None) -> Flask:
         SESSION_COOKIE_HTTPONLY = True,
         SESSION_COOKIE_SAMESITE = "Lax",
         PERMANENT_SESSION_LIFETIME = timedelta(seconds=SESSION_LIFETIME_SECONDS),
+        MAX_CONTENT_LENGTH = 2 * 1024 * 1024,   # largest body: a pasted domain list
     )
 
     # ── Database ──────────────────────────────────────────────────────────────
@@ -221,7 +224,7 @@ def create_app(config: dict = None) -> Flask:
         response.headers["Permissions-Policy"]        = "geolocation=(), camera=(), microphone=()"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
+            "script-src 'self' 'unsafe-inline'; "
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             "font-src https://fonts.gstatic.com; "
             "img-src 'self' data:; "
@@ -231,7 +234,8 @@ def create_app(config: dict = None) -> Flask:
         )
         # Pages, API answers and report downloads are per user: keep them out of
         # browser and proxy caches (Cloudflare caches *.csv and *.pdf by default).
-        response.headers.setdefault("Cache-Control", "no-store")
+        response.headers["Cache-Control"] = (
+            "private, max-age=86400" if request.endpoint == "static" else "no-store")
         if https_enabled:
             response.headers["Strict-Transport-Security"] = (
                 "max-age=31536000; includeSubDomains"

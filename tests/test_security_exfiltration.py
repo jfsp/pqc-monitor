@@ -20,6 +20,7 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 from urllib.parse import quote
@@ -165,6 +166,9 @@ class TestResetAndRedirect(_Base):
         r = app.test_client().post("/forgot", data={"identifier": "victim"},
                                    headers={"Host": "evil.example"})
         self.assertIn(b"If an account matches", r.data)
+        for t in threading.enumerate():
+            if t.name == "reset-mail":
+                t.join(10)
         return m.sent
 
     def test_reset_link_never_uses_the_request_host(self):

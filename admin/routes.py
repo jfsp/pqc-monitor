@@ -956,12 +956,12 @@ async function loadUsers() {
     return;
   }
   tbody.innerHTML = users.map(u => `<tr>
-    <td style="font-family:monospace;font-size:.82rem">${u.username}</td>
-    <td>${u.full_name||'—'}</td>
-    <td style="color:var(--muted);font-size:.78rem">${u.email}</td>
-    <td><span class="badge badge-${u.role}">${u.role}</span></td>
+    <td style="font-family:monospace;font-size:.82rem">${esc(u.username)}</td>
+    <td>${esc(u.full_name||'—')}</td>
+    <td style="color:var(--muted);font-size:.78rem">${esc(u.email)}</td>
+    <td><span class="badge badge-${esc(u.role)}">${esc(u.role)}</span></td>
     <td><span class="badge ${u.is_active ? 'badge-active' : 'badge-inactive'}">${u.is_active ? 'Active' : 'Disabled'}</span></td>
-    <td style="color:var(--muted);font-size:.75rem">${(u.last_login||'Never').slice(0,16)}</td>
+    <td style="color:var(--muted);font-size:.75rem">${esc((u.last_login||'Never').slice(0,16))}</td>
     <td>
       <button class="btn btn-outline btn-sm" onclick="openEditUser(${u.id})">Edit</button>
       <button class="btn btn-ghost btn-sm" data-name="${esc(u.username)}" onclick="openResetPw(${u.id}, this.dataset.name)">Password</button>
@@ -1017,7 +1017,7 @@ async function loadDomainListCheckboxes(user) {
   container.innerHTML = _allDomainLists.map(dl =>
     `<label class="check-item">
       <input type="checkbox" value="${dl.id}" ${assigned.has(dl.id) ? 'checked' : ''}>
-      <span>${dl.name}</span>
+      <span>${esc(dl.name)}</span>
       <span style="color:var(--muted);font-size:.72rem;margin-left:auto">#${dl.id}</span>
     </label>`
   ).join('') || '<div style="color:var(--muted);font-size:.82rem;padding:.5rem">No domain lists yet. Create one via the Scanner.</div>';
@@ -1036,7 +1036,7 @@ async function loadOrgCheckboxes(user) {
     `<label class="check-item">
       <input type="checkbox" value="${o.id}" ${assigned.has(o.id) ? 'checked' : ''}>
       <span>${esc(o.name)}</span>
-      <span style="color:var(--muted);font-size:.72rem;margin-left:auto">${o.region||''}</span>
+      <span style="color:var(--muted);font-size:.72rem;margin-left:auto">${esc(o.region||'')}</span>
     </label>`
   ).join('') || '<div style="color:var(--muted);font-size:.82rem;padding:.5rem">No organisations yet.</div>';
 }
@@ -1206,7 +1206,7 @@ async function loadDomainLists() {
     <td style="font-weight:500">${esc(dl.name)}</td>
     <td style="color:var(--muted);font-size:.78rem;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(dl.query||'')}">${esc(dl.query||'—')}</td>
     <td style="font-family:monospace;font-size:.78rem;text-align:center">${dl.domain_count ?? 0}</td>
-    <td style="color:var(--muted);font-size:.75rem">${(dl.updated_at||dl.created_at||'').slice(0,10)||'—'}</td>
+    <td style="color:var(--muted);font-size:.75rem">${esc((dl.updated_at||dl.created_at||'').slice(0,10)||'—')}</td>
     <td style="text-align:center"><span style="color:var(--accent)">${dl.user_count||0}</span></td>
     <td>
       <button class="btn btn-outline btn-sm" onclick="openEditList(${dl.id})">Edit</button>
@@ -1406,12 +1406,12 @@ async function loadAudit() {
     a.includes('logout')       ? 'action-logout' : 'action-other';
 
   tbody.innerHTML = events.map(e => `<tr>
-    <td style="font-size:.75rem;color:var(--muted)">${(e.timestamp||'').slice(0,19)}</td>
-    <td style="font-size:.8rem">${e.username}</td>
-    <td class="${actionClass(e.action)}" style="font-size:.78rem">${e.action}</td>
-    <td style="font-size:.78rem;color:var(--muted)">${e.resource||'—'}</td>
-    <td style="font-size:.75rem;color:var(--muted)">${e.ip_address||'—'}</td>
-    <td style="font-size:.75rem;color:var(--muted)">${e.detail||'—'}</td>
+    <td style="font-size:.75rem;color:var(--muted)">${esc((e.timestamp||'').slice(0,19))}</td>
+    <td style="font-size:.8rem">${esc(e.username)}</td>
+    <td class="${actionClass(e.action)}" style="font-size:.78rem">${esc(e.action)}</td>
+    <td style="font-size:.78rem;color:var(--muted)">${esc(e.resource||'—')}</td>
+    <td style="font-size:.75rem;color:var(--muted)">${esc(e.ip_address||'—')}</td>
+    <td style="font-size:.75rem;color:var(--muted)">${esc(e.detail||'—')}</td>
   </tr>`).join('');
 }
 
@@ -1571,7 +1571,7 @@ async function loadCommOrgCheckboxes(assignedIds) {
     `<label class="check-item">
       <input type="checkbox" value="${o.id}" ${assignedIds && assignedIds.has(o.id) ? 'checked' : ''}>
       <span>${esc(o.name)}</span>
-      <span style="color:var(--muted);font-size:.72rem;margin-left:auto">${o.region||''}</span>
+      <span style="color:var(--muted);font-size:.72rem;margin-left:auto">${esc(o.region||'')}</span>
     </label>`
   ).join('') || '<div style="color:var(--muted);font-size:.82rem;padding:.5rem">No organisations yet.</div>';
 }

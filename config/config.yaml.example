@@ -24,7 +24,11 @@ scanning:
 dashboard:
   host: "127.0.0.1"
   port: 5000
-  secret_key: "change-me-in-production"
+  # Signs the session cookies: whoever knows it can log in as any user.
+  # Preferred: PQC_SECRET_KEY in the environment file (it overrides this value).
+  # Generate: python3 -c "import secrets; print(secrets.token_hex(32))"
+  # Empty, short or template values are refused when https_enabled is true.
+  secret_key: ""
   # Set https_enabled to true ONLY when a TLS-terminating reverse proxy
   # (nginx, Caddy) is in front. When false (default), session cookies work
   # over plain HTTP so the app is reachable during initial setup.
@@ -123,6 +127,7 @@ mail:
 
 reset:
   token_ttl_minutes: 45
-  # Absolute base URL used to build reset links in emails. Falls back to the
-  # request host if left blank; set it explicitly behind a reverse proxy.
-  base_url: "https://pqc-monitor.ddns.net"
+  # Absolute base URL of YOUR deployment, used to build the reset links, e.g.
+  # "https://pqc-monitor.example.org". Required: while it is blank no reset
+  # e-mail is sent (the request's Host header is not trusted for this).
+  base_url: ""

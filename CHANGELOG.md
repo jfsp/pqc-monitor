@@ -8,6 +8,33 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- **Stored XSS (critical, no login needed).** The admin Audit Log wrote the
+  username of failed logins into the page as HTML, so an anonymous login attempt
+  could run script in the administrator's session. Every server value in the
+  admin panel and the dashboard is now escaped, and SSL Labs links are built
+  from the domain instead of the stored `report_url`.
+- **File disclosure through PDF reports (critical).** The region, country and
+  community PDF reports put names, including the region taken from the URL, into
+  WeasyPrint HTML without escaping. A community manager could attach any file the
+  service can read, such as the database or the environment file. Values are
+  escaped and the renderer can no longer fetch any URL.
+- **Session key (critical where a template value was in use).** The published
+  template keys (`change-me-in-production` and the one in
+  `systemd/pqc-monitor.env`) are refused like the other weak keys, and
+  `PQC_SECRET_KEY` is now honoured as documented: it used to be ignored whenever
+  `config.yaml` existed. With `https_enabled: true` the app does not start
+  without a usable key. **Changing the key signs everybody out once.**
+- **Password-reset links** are built from `reset.base_url` only, never from the
+  request's `Host` header. While it is blank no reset e-mail is sent. The example
+  configuration no longer ships the maintainer's host name as the default.
+- The post-login redirect could leave the site (`/<TAB>/evil.example`).
+- `/api/summary` returned the full domain list of recent runs to every user.
+- Per-user responses are sent with `Cache-Control: no-store`; the CSP adds
+  `object-src`, `base-uri`, `form-action` and `frame-ancestors`.
+- Gunicorn refuses to start when `config/config.yaml` is missing or unreadable
+  (it used to start on an empty database with the default admin account).
+
 ### Added
 - **CBOM export per organisation.** An organisation's cryptographic inventory
   can be downloaded as a CycloneDX Cryptography Bill of Materials and loaded

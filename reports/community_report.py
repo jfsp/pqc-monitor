@@ -217,6 +217,17 @@ def export_pdf(report: dict) -> bytes:
             "Install with: pip install weasyprint"
         )
 
+    # Every value below goes into HTML that WeasyPrint renders on the server,
+    # and WeasyPrint resolves file:// URLs: unescaped, a region name taken from
+    # the URL could attach any file the service can read (database, .env).
+    from html import escape
+
+    def _no_fetch(url, *args, **kwargs):
+        raise ValueError("external resources are disabled in PDF reports")
+
+    def _e(value) -> str:
+        return escape(str(value or ""))
+
     LEVEL_COLOURS = {
         "Critical": "#ef4444",
         "Weak":     "#f97316",
@@ -240,9 +251,9 @@ def export_pdf(report: dict) -> bytes:
         sc = r.get("avg_score")
         rows_html += (
             f"<tr>"
-            f"<td>{r.get('name','')}</td>"
-            f"<td>{r.get('country_code','') or ''}</td>"
-            f"<td>{r.get('sector','')}</td>"
+            f"<td>{_e(r.get('name'))}</td>"
+            f"<td>{_e(r.get('country_code'))}</td>"
+            f"<td>{_e(r.get('sector'))}</td>"
             f'<td class="num">{r.get("domain_count",0)}</td>'
             + _score_cell(sc) +
             f'<td class="num">{r.get("critical",0)}</td>'
@@ -301,11 +312,11 @@ def export_pdf(report: dict) -> bytes:
 </head>
 <body>
 <div class="header">
-  <h1>PQC-Monitor — {report['group_type']} Report: {report['group_name']}</h1>
+  <h1>PQC-Monitor — {_e(report['group_type'])} Report: {_e(report['group_name'])}</h1>
   <div class="meta">Generated: {report['generated_at'][:19]}Z &nbsp;|&nbsp;
   PQC-Monitor v1.6.0 &nbsp;|&nbsp; Confidential</div>
 </div>
-<div class="summary">{report['summary']}</div>
+<div class="summary">{_e(report['summary'])}</div>
 <table>
   <thead>
     <tr>
@@ -329,4 +340,4 @@ def export_pdf(report: dict) -> bytes:
 </body>
 </html>"""
 
-    return HTML(string=html).write_pdf()
+    return HTML(string=html, url_fetcher=_no_fetch).write_pdf()

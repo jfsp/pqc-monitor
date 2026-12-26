@@ -1429,8 +1429,8 @@ Bulk collection is the scheduled sweep (§2.12b), not an endpoint.
   403) until a new password is set.
 - Reset tokens: single-use, SHA-256-hashed at rest, 45-minute default TTL,
   newest-token-wins, per-IP rate limited, audited; reset never auto-logs-in.
-- `secret_key` hard-fails at startup in production rather than falling back to a
-  per-process random value; `authenticate()` runs a constant-time dummy hash for
+- The session key comes from `PQC_SECRET_KEY`, else `dashboard.secret_key`; template or
+  short values are refused and startup hard-fails in production (§8.9 S1.3); `authenticate()` runs a constant-time dummy hash for
   unknown usernames.
 - There is still **no server-side session id**, so individual sessions cannot be
   revoked selectively — only the epoch bump (all-sessions) exists.
@@ -1680,6 +1680,31 @@ Every item below says which delta fixed it.
    `has_null_cipher`, `has_export_cipher`, `has_anon_cipher`, `has_rc4`, `has_3des` and
    `disallowed_count` were always false/0.
    **Fixed — delta 10.** Those suites are probed with a raw ClientHello (`_RAW_TLS12`).
+
+### 8.9 Security audit 2026-12-26 (deltas S1–S2)
+
+Full review of the web app, auth, admin panel, reports, scanners and deployment
+files. Each finding was reproduced against the audited tree before it was fixed.
+
+**Delta S1 — exposure of accounts, e-mails and password hashes.**
+Tests: `tests/test_security_exfiltration.py`.
+
+| # | Severity | Finding | Fix |
+|---|----------|---------|-----|
+| S1.1 | Critical | Pre-auth stored XSS: the Audit Log rendered the username of failed logins as HTML. Reproduced in Chrome: one anonymous POST to `/login`, and an administrator opening the Audit Log created a second admin account. Also reachable by any user through `/api/export?format=`. About 50 more raw values in `admin/routes.py` and `dashboard/app.py` (CT certificate names, SSL Labs data, list and region names) | `esc()` on every value; SSL Labs URL built from the domain |
+| S1.2 | Critical | Local file read through the PDF reports: `/api/regions/<name>/report.pdf` and `/api/countries/<cc>/report.pdf` put the URL segment into WeasyPrint HTML. As community manager, `<link rel=attachment href="file:///…db">` returned the whole database | `html.escape` on every value, `url_fetcher` that refuses everything |
+| S1.3 | Critical if a template key is live | `PQC_SECRET_KEY` was never read by the web app when `config.yaml` existed, and the template key was accepted, so an `install.sh` installation signed its sessions with a public key | `_pick_secret()` in `app_factory.py`: environment first, then config; template and short keys are refused |
+| S1.4 | High | Reset link host taken from the `Host` header when `reset.base_url` is blank | `base_url` is required |
+| S1.5 | Medium | Open redirect after login (`/<TAB>/host`) | `_safe_next()` |
+| S1.6 | Medium | `/api/summary` sent `domain_list` of the last 5 runs to every user (missed in §8.8 #3) | `list_runs_brief()` with the user's domains |
+| S1.7 | Medium | Missing or invalid `config.yaml` → empty database with the default admin | Fail closed |
+| S1.8 | Low | No `Cache-Control` on per-user data. Cloudflare caches `*.csv` and `*.pdf` by default; only the `Set-Cookie` header prevented it | `no-store` |
+
+Rules for new code:
+- Every value inside an `innerHTML` template goes through `esc()`, wherever it
+  comes from. A test fails on raw `${obj.field}` after a tag or quote; numeric
+  fields are on an explicit allow-list there.
+- Never build WeasyPrint HTML with unescaped values.
 
 ---
 

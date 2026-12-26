@@ -379,7 +379,7 @@ Key settings:
 | `mail.enabled` | `false` | Optional SMTP mailer (password-reset emails) |
 | `mail.mode` | `local` | `local` (local MTA) or `relay` (authenticated submission) |
 | `reset.token_ttl_minutes` | `45` | Password-reset token lifetime |
-| `reset.base_url` | — | Absolute base URL used to build reset links |
+| `reset.base_url` | — | Absolute base URL used to build reset links. Required for the reset e-mails: none is sent while it is blank |
 | `ssllabs.enabled` / `ssllabs.email` | — | Qualys SSL Labs API v4 (registered email) |
 | `ssllabs.sweep_concurrency` | `6` | Max parallel SSL Labs assessments in the sweep (also capped by the account limit SSL Labs reports) |
 | `ssllabs.sweep_max_age_days` | `6` | Hosts with an SSL Labs result newer than this are skipped |

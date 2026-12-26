@@ -35,16 +35,35 @@ from domain_discovery.domain_finder import DomainDiscovery
 
 logger = logging.getLogger(__name__)
 
+# Session-signing keys published in this repository (code defaults and config
+# templates). Anyone can forge an admin session signed with one of these.
+_PUBLIC_SECRETS = {
+    "", "dev", "changeme", "pqcmonitor-dev-key",
+    "change-me-in-production",                        # config.yaml.example
+    "change-this-to-a-random-64-character-hex-string",  # systemd/pqc-monitor.env
+}
+_MIN_SECRET_LEN = 16
+
+
+def _pick_secret(*candidates) -> str:
+    """First usable session key, or "" when all are missing, public or short."""
+    for c in candidates:
+        c = str(c or "").strip()
+        if c not in _PUBLIC_SECRETS and len(c) >= _MIN_SECRET_LEN:
+            return c
+    return ""
+
 
 def create_app(config: dict = None) -> Flask:
     # When called by gunicorn with no arguments, load config from the standard
     # location so db_path and other settings are not left as relative defaults.
     if config is None:
-        try:
-            from pqc_monitor import load_config
-            cfg = load_config()
-        except Exception:
-            cfg = {}
+        # Fail closed: an unreadable or missing config.yaml used to start the
+        # app on an empty database with the default admin account.
+        from pqc_monitor import load_config
+        cfg = load_config()
+        if not cfg:
+            raise RuntimeError("config/config.yaml is missing or empty")
     else:
         cfg = config
 
@@ -67,15 +86,16 @@ def create_app(config: dict = None) -> Flask:
 
     https_enabled = cfg.get("https_enabled", cfg.get("cookie_secure", False))
 
-    secret = cfg.get("secret_key", os.environ.get("PQC_SECRET_KEY", ""))
-    _weak = {"", "dev", "changeme", "pqcmonitor-dev-key"}
-    if not secret or secret in _weak:
+    # Environment first, as for the other credentials (install.sh generates it).
+    secret = _pick_secret(os.environ.get("PQC_SECRET_KEY"), cfg.get("secret_key"))
+    if not secret:
         if https_enabled:
             # Production (TLS) with no persistent secret would silently break
             # sessions across gunicorn workers and every restart. Fail loudly.
             raise RuntimeError(
-                "No persistent SECRET_KEY configured. Set dashboard.secret_key "
-                "in config.yaml or the PQC_SECRET_KEY environment variable "
+                "No usable SECRET_KEY: it is missing, shorter than "
+                f"{_MIN_SECRET_LEN} characters or a published template value. "
+                "Set PQC_SECRET_KEY (or dashboard.secret_key in config.yaml) "
                 "before running with https_enabled/production."
             )
         import secrets as _sec
@@ -205,8 +225,13 @@ def create_app(config: dict = None) -> Flask:
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             "font-src https://fonts.gstatic.com; "
             "img-src 'self' data:; "
-            "connect-src 'self';"
+            "connect-src 'self'; "
+            "object-src 'none'; base-uri 'none'; form-action 'self'; "
+            "frame-ancestors 'none';"
         )
+        # Pages, API answers and report downloads are per user: keep them out of
+        # browser and proxy caches (Cloudflare caches *.csv and *.pdf by default).
+        response.headers.setdefault("Cache-Control", "no-store")
         if https_enabled:
             response.headers["Strict-Transport-Security"] = (
                 "max-age=31536000; includeSubDomains"

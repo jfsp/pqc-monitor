@@ -116,7 +116,8 @@ def api_summary():
     db   = _db()
     user = current_user()
     stats = db.get_summary_stats()
-    runs  = db.list_runs(5)
+    # No domain_list, and only runs over the user's own domains (as /api/runs).
+    runs  = db.list_runs_brief(5, domains=_visible_domains(user))
     # For analysts: recalculate stats over their visible domains only
     if not user.is_admin:
         allowed = set(current_app.config["AUTH_STORE"].get_user_domains(user.id))

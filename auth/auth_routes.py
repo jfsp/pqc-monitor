@@ -11,6 +11,7 @@ AI-assisted development: portions generated with Claude (Anthropic)
 
 import logging
 import time
+from urllib.parse import urlparse
 
 from flask import (
     Blueprint, request, redirect, url_for,
@@ -50,6 +51,25 @@ def _rate_limited(ip: str) -> bool:
     return _login_attempts[bucket] > _MAX_PER_MINUTE
 
 
+def _safe_next(next_url: str) -> str:
+    """
+    Same-site path to go to after login; the dashboard when there is none.
+    require_auth passes an absolute URL, so scheme and host are dropped.
+    Control characters and backslashes are refused: browsers and urllib strip
+    tab/CR/LF, which turned "/<TAB>/evil.example" into "//evil.example".
+    """
+    home = url_for("app_bp.dashboard_home")
+    if not next_url or "\\" in next_url or any(ord(c) < 32 for c in next_url):
+        return home
+    try:
+        parsed = urlparse(next_url)
+    except ValueError:
+        return home
+    if not parsed.path.startswith("/") or parsed.path.startswith("//"):
+        return home
+    return parsed.path + (f"?{parsed.query}" if parsed.query else "")
+
+
 # ── Login ─────────────────────────────────────────────────────────────────────
 
 @auth_bp.route("/login", methods=["GET", "POST"])
@@ -80,26 +100,7 @@ def login():
                 if getattr(user, "must_change_password", False):
                     return redirect(url_for("auth_bp.change_password"))
 
-                # Build a safe redirect target.
-                # next_url may be an absolute URL (e.g. http://host/app/) when
-                # the middleware redirected to /login?next=<absolute>.  Extract
-                # the path+query portion and validate it is on this host.
-                safe_next = url_for("app_bp.dashboard_home")
-                if next_url:
-                    from urllib.parse import urlparse
-                    parsed = urlparse(next_url)
-                    if parsed.scheme:
-                        # Absolute URL — keep only the path (drop scheme+host)
-                        path_only = parsed.path or "/"
-                        if parsed.query:
-                            path_only += "?" + parsed.query
-                    else:
-                        path_only = next_url
-                    # Allow only relative paths that don't start with //
-                    if path_only.startswith("/") and not path_only.startswith("//"):
-                        safe_next = path_only
-
-                return redirect(safe_next)
+                return redirect(_safe_next(next_url))
             else:
                 error = "Invalid username or password."
                 store = current_app.config.get("AUTH_STORE")
@@ -196,12 +197,17 @@ def forgot_password():
                 user = (store.get_user_by_username(identifier)
                         or store.get_user_by_email(identifier))
 
-            if user and user.is_active and mailer and mailer.enabled:
+            # The link host comes from configuration only. Taking it from the
+            # request let anyone who controls the Host header have a working
+            # reset link for another user point at their own server.
+            base = (current_app.config.get("RESET_BASE_URL") or "").rstrip("/")
+            if mailer and mailer.enabled and not base:
+                logger.error("reset.base_url is not set: reset e-mail not sent")
+
+            if user and user.is_active and mailer and mailer.enabled and base:
                 ttl = int(current_app.config.get("RESET_TOKEN_TTL_MIN", 45))
                 raw = store.create_reset_token(user.id, ttl_minutes=ttl,
                                                request_ip=ip)
-                base = (current_app.config.get("RESET_BASE_URL")
-                        or request.host_url).rstrip("/")
                 link = f"{base}{url_for('auth_bp.reset_password', token=raw)}"
                 subject = "PQC-Monitor password reset"
                 text = (
@@ -224,10 +230,11 @@ def forgot_password():
                           action="password_reset_requested",
                           ip_address=ip, detail="link emailed")
             elif user and store:
-                # Mailer disabled or off: record the attempt, send nothing.
+                # Mailer off, no base_url or inactive account: record the
+                # attempt, send nothing.
                 store.log(user_id=user.id, username=user.username,
                           action="password_reset_requested",
-                          ip_address=ip, detail="mailer disabled")
+                          ip_address=ip, detail="not sent")
 
             message = _GENERIC_FORGOT_MSG
 

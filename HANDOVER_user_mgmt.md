@@ -147,7 +147,7 @@ mail:
   timeout_seconds: 10
 reset:
   token_ttl_minutes: 45
-  base_url: "https://pqc-monitor.ddns.net"   # for building absolute reset links
+  base_url: "https://pqc-monitor.example.org"   # required; the Host header is never used
 ```
 `.env`: `PQC_MAIL_PASSWORD=...`. Loader reads `relay_password` from
 `os.environ["PQC_MAIL_PASSWORD"]`.

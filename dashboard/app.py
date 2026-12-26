@@ -1508,7 +1508,7 @@ function populateRegionDropdown() {
   const regions = [...new Set(_orgsCache.map(o => o.region).filter(Boolean))].sort();
   const current = sel.value;
   sel.innerHTML = '<option value="">All Regions</option>' +
-    regions.map(r => `<option value="${r}" ${current === r ? 'selected' : ''}>${r}</option>`).join('');
+    regions.map(r => `<option value="${esc(r)}" ${current === r ? 'selected' : ''}>${esc(r)}</option>`).join('');
 }
 
 function populateCountryDropdown() {
@@ -1523,7 +1523,7 @@ function populateCountryDropdown() {
   const current = sel.value;
   sel.innerHTML = '<option value="">All Countries</option>' +
     entries.map(([cc, name]) =>
-      `<option value="${cc}" ${current === cc ? 'selected' : ''}>${cc}–${esc(name)}</option>`
+      `<option value="${esc(cc)}" ${current === cc ? 'selected' : ''}>${esc(cc)}–${esc(name)}</option>`
     ).join('');
 }
 
@@ -1691,8 +1691,8 @@ function renderAssessments(items) {
       <td><a class="domain-link" href="#domain/${encodeURIComponent(a.domain)}" data-domain="${esc(a.domain)}" onclick="openDomain(this.dataset.domain,'dashboard');return false">${esc(a.domain)}</a></td>
       <td>${isNA ? '<span class="score-badge score-na">N/A</span>' : `<span class="score-badge score-${lc}">${a.score??'?'}</span>`}</td>
       <td><span class="level-dot dot-${lc}"></span>${isNA ? naLabelHtml(a) : ucfirst(lc)}</td>
-      <td>${tlsArr.map(t=>`<span class="tls-pill">${t}</span>`).join(' ')}</td>
-      <td style="font-family:var(--font-mono);font-size:0.75rem">${a.key_type||'—'}</td>
+      <td>${tlsArr.map(t=>`<span class="tls-pill">${esc(t)}</span>`).join(' ')}</td>
+      <td style="font-family:var(--font-mono);font-size:0.75rem">${esc(a.key_type||'—')}</td>
       <td>${a.has_pqc ? '<span class="pqc-pill">✓ PQC</span>' : '<span style="color:var(--muted);font-size:0.75rem">—</span>'}</td>
       <td style="font-size:0.75rem">
         ${isNA ? '<span style="color:var(--muted);font-size:0.75rem">—</span>' : (
@@ -1759,8 +1759,11 @@ function sslLabsGradeColor(g) {
   if (g === 'C') return '#fb923c';
   return 'var(--critical)';
 }
+// Built from the domain, never from the stored report_url (a stored javascript:
+// URL would run on click).
+function sslLabsUrl(domain) { return `https://www.ssllabs.com/ssltest/analyze.html?d=${encodeURIComponent(domain)}`; }
 function sslLabsBadge(sl, domain) {
-  const url = (sl && sl.report_url) || `https://www.ssllabs.com/ssltest/analyze.html?d=${encodeURIComponent(domain)}`;
+  const url = sslLabsUrl(domain);
   if (sl && !sl.grade && sl.status === 'ERROR') {
     return `<div style="font-size:.8rem;margin-top:.25rem">SSL Labs: <span style="color:var(--muted)">assessment failed${sl.status_message ? ' — ' + esc(sl.status_message) : ''}</span>
       ${sl.retrieved_at ? `<span style="color:var(--muted);font-size:.7rem;margin-left:.4rem">(${esc(sl.retrieved_at.slice(0,10))})</span>` : ''}</div>`;
@@ -1770,16 +1773,16 @@ function sslLabsBadge(sl, domain) {
       <a href="${url}" target="_blank" rel="noopener" style="color:var(--accent);font-size:.72rem;margin-left:.4rem">open ssllabs.com ↗</a></div>`;
   }
   return `<div style="font-size:.8rem;margin-top:.25rem">SSL Labs:
-    <span style="background:rgba(255,255,255,.06);border:1px solid ${sslLabsGradeColor(sl.grade)};color:${sslLabsGradeColor(sl.grade)};padding:.05rem .45rem;border-radius:4px;font-family:var(--font-mono);font-weight:700">${sl.grade}</span>
+    <span style="background:rgba(255,255,255,.06);border:1px solid ${sslLabsGradeColor(sl.grade)};color:${sslLabsGradeColor(sl.grade)};padding:.05rem .45rem;border-radius:4px;font-family:var(--font-mono);font-weight:700">${esc(sl.grade)}</span>
     <a href="${url}" target="_blank" rel="noopener" style="color:var(--accent);font-size:.72rem;margin-left:.4rem">full report ↗</a>
-    ${sl.test_time?`<span style="color:var(--muted);font-size:.7rem;margin-left:.4rem">(${sl.test_time.slice(0,10)})</span>`:''}</div>`;
+    ${sl.test_time?`<span style="color:var(--muted);font-size:.7rem;margin-left:.4rem">(${esc(sl.test_time.slice(0,10))})</span>`:''}</div>`;
 }
 
 // Render the list of TCP ports serving TLS (from /api/domain -> tls_ports).
 function renderTlsPorts(ports) {
   const list = ports || [];
   if (!list.length) return '<span style="color:var(--muted)">— none detected</span>';
-  return list.map(p => `<span style="font-family:var(--font-mono);font-size:.72rem;padding:.1rem .4rem;margin-right:.3rem;border-radius:3px;background:rgba(255,255,255,.06)">${p.port}<span style="color:var(--muted)"> ${p.service||''}</span>${p.tls_version?` · ${p.tls_version}`:''}</span>`).join('');
+  return list.map(p => `<span style="font-family:var(--font-mono);font-size:.72rem;padding:.1rem .4rem;margin-right:.3rem;border-radius:3px;background:rgba(255,255,255,.06)">${esc(p.port)}<span style="color:var(--muted)"> ${esc(p.service)}</span>${p.tls_version?` · ${esc(p.tls_version)}`:''}</span>`).join('');
 }
 
 // ─── Domain detail view ─────────────────────────────────────────────────────
@@ -2089,11 +2092,11 @@ function renderDomainFull() {
       return (y.bits||0) - (x.bits||0);
     }).map(c => `
       <tr>
-        <td style="font-family:var(--font-mono);font-size:.74rem">${c.iana_name || c.openssl_name}</td>
-        <td>${c.tls_version||''}</td>
-        <td>${c.bits||''}</td>
-        <td style="font-size:.74rem;color:var(--muted)">${c.category||''}</td>
-        <td><span style="color:${cipherLevelColor(c.security_level)};font-weight:600;font-size:.74rem">${(c.security_level||'').toUpperCase()}</span></td>
+        <td style="font-family:var(--font-mono);font-size:.74rem">${esc(c.iana_name || c.openssl_name)}</td>
+        <td>${esc(c.tls_version)}</td>
+        <td>${esc(c.bits)}</td>
+        <td style="font-size:.74rem;color:var(--muted)">${esc(c.category)}</td>
+        <td><span style="color:${cipherLevelColor(c.security_level)};font-weight:600;font-size:.74rem">${esc((c.security_level||'').toUpperCase())}</span></td>
       </tr>`).join('');
     cipherHtml = `
       <table class="data-table" style="margin-bottom:1.5rem">
@@ -2101,14 +2104,14 @@ function renderDomainFull() {
         <tbody>${rows}</tbody>
       </table>
       <div style="color:var(--muted);font-size:.7rem;margin-bottom:1.5rem">
-        Enumerated ${enumData.timestamp?enumData.timestamp.slice(0,19).replace('T',' '):''} UTC
+        Enumerated ${esc((enumData.timestamp||'').slice(0,19).replace('T',' '))} UTC
         · TLS 1.3: ${enumData.tls13_supported?'yes':'no'} · TLS 1.2: ${enumData.tls12_supported?'yes':'no'}
         · Note: active enumeration probes a curated suite list; extremely rare suites may not be covered.
       </div>`;
   } else {
     const allCiphers = tryJSON(a.cipher_suites) || [];
     cipherHtml = allCiphers.length ? `
-      <div style="font-size:.8rem;margin-bottom:1.5rem">${allCiphers.map(c=>`<div style="font-family:var(--font-mono);font-size:.74rem">${c}</div>`).join('')}</div>
+      <div style="font-size:.8rem;margin-bottom:1.5rem">${allCiphers.map(c=>`<div style="font-family:var(--font-mono);font-size:.74rem">${esc(c)}</div>`).join('')}</div>
       <div style="color:var(--muted);font-size:.72rem;margin-bottom:1.5rem">No cipher enumeration data for this domain — re-scan with cipher_enum enabled for the full accepted-suite list.</div>`
       : `<div style="color:var(--muted);font-size:.8rem;margin-bottom:1.5rem">No cipher data available. Re-scan this domain.</div>`;
   }
@@ -2122,11 +2125,11 @@ function renderDomainFull() {
     </div>` : '';
 
   // ── SSL Labs panel ──
-  const slUrl = (ssllabs && ssllabs.report_url) || `https://www.ssllabs.com/ssltest/analyze.html?d=${encodeURIComponent(_detailDomain)}`;
+  const slUrl = sslLabsUrl(_detailDomain);
   const slEndpoints = (ssllabs && ssllabs.endpoints || []).map(e => `
       <div style="font-size:.76rem;margin-top:.25rem">
-        <span style="font-family:var(--font-mono)">${e.ip}</span> —
-        <span style="color:${sslLabsGradeColor(e.grade)};font-weight:700">${e.grade||'?'}</span>
+        <span style="font-family:var(--font-mono)">${esc(e.ip)}</span> —
+        <span style="color:${sslLabsGradeColor(e.grade)};font-weight:700">${esc(e.grade||'?')}</span>
         ${e.has_warnings?'<span style="color:#f59e0b;font-size:.7rem;margin-left:.3rem">warnings</span>':''}
       </div>`).join('');
   const slHtml = `
@@ -2134,13 +2137,13 @@ function renderDomainFull() {
     <div id="df-ssllabs">
       ${ssllabs && ssllabs.grade ? `
         <div style="font-size:.9rem">Grade:
-          <span style="background:rgba(255,255,255,.06);border:1px solid ${sslLabsGradeColor(ssllabs.grade)};color:${sslLabsGradeColor(ssllabs.grade)};padding:.1rem .6rem;border-radius:4px;font-family:var(--font-mono);font-weight:700;font-size:1.05rem">${ssllabs.grade}</span>
+          <span style="background:rgba(255,255,255,.06);border:1px solid ${sslLabsGradeColor(ssllabs.grade)};color:${sslLabsGradeColor(ssllabs.grade)};padding:.1rem .6rem;border-radius:4px;font-family:var(--font-mono);font-weight:700;font-size:1.05rem">${esc(ssllabs.grade)}</span>
           <a href="${slUrl}" target="_blank" rel="noopener" style="color:var(--accent);font-size:.76rem;margin-left:.6rem">full report on ssllabs.com ↗</a>
         </div>
         ${slEndpoints}
         <div style="color:var(--muted);font-size:.7rem;margin-top:.4rem">
-          Assessed ${ssllabs.test_time?ssllabs.test_time.slice(0,19).replace('T',' ')+' UTC':'—'}
-          · engine ${ssllabs.engine_version||'?'} · criteria ${ssllabs.criteria_version||'?'}
+          Assessed ${ssllabs.test_time?esc(ssllabs.test_time.slice(0,19).replace('T',' '))+' UTC':'—'}
+          · engine ${esc(ssllabs.engine_version||'?')} · criteria ${esc(ssllabs.criteria_version||'?')}
           · grade is informational only (not part of the PQC score)
         </div>`
       : ssllabs && ssllabs.status === 'ERROR' ? `<div style="color:var(--muted);font-size:.8rem">SSL Labs could not assess this host${ssllabs.status_message ? ': ' + esc(ssllabs.status_message) : ''}
@@ -2156,12 +2159,12 @@ function renderDomainFull() {
   const geHtml = ge && ge.success ? `
     <div style="font-size:.8rem;margin-bottom:1rem">
       Key-exchange groups <span style="color:var(--muted);font-size:.72rem">(offered by server — client-independent)</span>:
-      ${(ge.offered_groups||[]).map(g=>`<span style="font-family:var(--font-mono);font-size:.72rem;padding:.1rem .4rem;margin-right:.3rem;border-radius:3px;background:rgba(255,255,255,.06);color:${_isPqcGroup(g)?'#a78bfa':'var(--text)'};border:1px solid ${_isPqcGroup(g)?'#a78bfa':'transparent'}">${g}</span>`).join('') || '<span style="color:var(--muted)">none</span>'}
+      ${(ge.offered_groups||[]).map(g=>`<span style="font-family:var(--font-mono);font-size:.72rem;padding:.1rem .4rem;margin-right:.3rem;border-radius:3px;background:rgba(255,255,255,.06);color:${_isPqcGroup(g)?'#a78bfa':'var(--text)'};border:1px solid ${_isPqcGroup(g)?'#a78bfa':'transparent'}">${esc(g)}</span>`).join('') || '<span style="color:var(--muted)">none</span>'}
       ${(ge.pqc_groups||[]).length ? `<div style="color:#a78bfa;font-size:.75rem;margin-top:.4rem">✓ Post-quantum key exchange offered${ge.hybrid_only?' (hybrid)':' — pure ML-KEM, hybrid preferred'}</div>` : '<div style="color:var(--muted);font-size:.75rem;margin-top:.4rem">No post-quantum group offered</div>'}
     </div>` : '';
 
   body.innerHTML = `
-    <div style="font-size:.8rem;margin-bottom:1rem">TLS protocols: <span style="color:var(--accent)">${(tryJSON(a.tls_versions)||[]).join(', ')||'—'}</span></div>
+    <div style="font-size:.8rem;margin-bottom:1rem">TLS protocols: <span style="color:var(--accent)">${esc((tryJSON(a.tls_versions)||[]).join(', '))||'—'}</span></div>
     <div style="font-size:.8rem;margin-bottom:1rem">TLS-serving ports: ${renderTlsPorts(d.tls_ports)}</div>
     ${geHtml}
     <div style="color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;margin-bottom:.5rem">Accepted cipher suites</div>
@@ -2232,7 +2235,7 @@ async function discoverDomains() {
     document.getElementById('discovery-source').textContent = `(${d.source||''})`;
     document.getElementById('discovery-notes').textContent = d.notes || '';
     document.getElementById('discovery-tags').innerHTML =
-      discoveredDomains.map(d => `<span class="domain-tag">${d}</span>`).join('');
+      discoveredDomains.map(d => `<span class="domain-tag">${esc(d)}</span>`).join('');
   } catch(e) {
     showAlert('discovery-alert', 'Discovery failed: ' + e.message, 'error');
   }
@@ -2270,9 +2273,9 @@ async function loadDomainLists() {
     <thead><tr><th>ID</th><th>Name</th><th>Query</th><th>Created</th></tr></thead>
     <tbody>${lists.map(l=>`<tr>
       <td style="font-family:var(--font-mono)">#${l.id}</td>
-      <td>${l.name}</td>
-      <td style="color:var(--muted);font-size:.78rem">${l.query||'—'}</td>
-      <td style="color:var(--muted);font-size:.78rem">${l.created_at?.slice(0,10)||''}</td>
+      <td>${esc(l.name)}</td>
+      <td style="color:var(--muted);font-size:.78rem">${esc(l.query||'—')}</td>
+      <td style="color:var(--muted);font-size:.78rem">${esc(l.created_at?.slice(0,10))}</td>
     </tr>`).join('')}</tbody>
   </table>`;
 }
@@ -2332,23 +2335,23 @@ async function loadRuns() {
 
   tbody.innerHTML = runs.map(run => `<tr>
     <td style="font-family:var(--font-mono)">${esc(run.run_id)}</td>
-    <td style="font-size:.78rem;color:var(--muted)">${run.started_at?.slice(0,16)||''}</td>
+    <td style="font-size:.78rem;color:var(--muted)">${esc(run.started_at?.slice(0,16))}</td>
     <td style="font-size:.75rem">${runSourceHtml(run.notes)}</td>
     <td style="font-size:.75rem;font-family:var(--font-mono)">${runDomainCount(run)}</td>
-    <td>${run.sector||'—'}</td>
-    <td>${run.region||'—'}</td>
-    <td><span style="color:${run.status==='completed'?'var(--ready)':run.status==='failed'?'var(--critical)':'var(--moderate)'}">${run.status}</span></td>
+    <td>${esc(run.sector||'—')}</td>
+    <td>${esc(run.region||'—')}</td>
+    <td><span style="color:${run.status==='completed'?'var(--ready)':run.status==='failed'?'var(--critical)':'var(--moderate)'}">${esc(run.status)}</span></td>
     <td><button class="btn-outline" data-run="${esc(run.run_id)}" onclick="loadAssessments(this.dataset.run);showView2('dashboard')">View</button></td>
   </tr>`).join('') || '<tr><td colspan="8" style="color:var(--muted);padding:1rem">No runs yet</td></tr>';
 
   sel.innerHTML = '<option value="">Select a scan run...</option>' +
-    runs.map(r => `<option value="${r.run_id}">${r.run_id} — ${r.started_at?.slice(0,10)||''} (${r.status})</option>`).join('');
+    runs.map(r => `<option value="${esc(r.run_id)}">${esc(r.run_id)} — ${esc(r.started_at?.slice(0,10))} (${esc(r.status)})</option>`).join('');
 
   // Also populate export run selector
   const exportSel = document.getElementById('export-run');
   if (exportSel) {
     exportSel.innerHTML = '<option value="">All runs (latest per domain)</option>' +
-      runs.map(r => `<option value="${r.run_id}">${r.run_id} — ${r.started_at?.slice(0,10)||''}</option>`).join('');
+      runs.map(r => `<option value="${esc(r.run_id)}">${esc(r.run_id)} — ${esc(r.started_at?.slice(0,10))}</option>`).join('');
   }
 }
 
@@ -2758,13 +2761,13 @@ async function loadCTSummaries() {
     const issuers = Array.isArray(s.pqc_issuers) ? s.pqc_issuers : tryJSON(s.pqc_issuers) || [];
     const hasPQC = s.pqc_certs > 0;
     return `<tr>
-      <td><span class="domain-link" style="cursor:default;font-family:var(--font-mono);font-size:.8rem">${s.domain}</span></td>
-      <td style="color:var(--muted);font-size:.75rem">${(s.queried_at||'').slice(0,16)}</td>
+      <td><span class="domain-link" style="cursor:default;font-family:var(--font-mono);font-size:.8rem">${esc(s.domain)}</span></td>
+      <td style="color:var(--muted);font-size:.75rem">${esc((s.queried_at||'').slice(0,16))}</td>
       <td style="font-family:var(--font-mono)">${s.total_certs||0}</td>
       <td>${hasPQC ? `<span class="pqc-pill">✓ ${s.pqc_certs}</span>` : '<span style="color:var(--muted)">0</span>'}</td>
       <td>${s.hybrid_certs > 0 ? `<span style="color:#a78bfa;font-family:var(--font-mono)">${s.hybrid_certs}</span>` : '—'}</td>
-      <td style="font-size:.75rem">${algos.slice(0,2).join(', ')||'—'}</td>
-      <td style="font-size:.75rem;color:var(--muted)">${issuers.slice(0,1).join('')||'—'}</td>
+      <td style="font-size:.75rem">${esc(algos.slice(0,2).join(', '))||'—'}</td>
+      <td style="font-size:.75rem;color:var(--muted)">${esc(issuers.slice(0,1).join(''))||'—'}</td>
     </tr>`;
   }).join('');
 }
@@ -2785,13 +2788,13 @@ async function loadCTPQCCerts() {
       : '<span class="pqc-pill">Pure PQC</span>';
     const expColor = c.days_to_expiry < 30 ? 'var(--critical)' : c.days_to_expiry < 90 ? 'var(--weak)' : 'var(--text)';
     return `<tr>
-      <td style="font-family:var(--font-mono);font-size:.78rem">${c.domain}</td>
-      <td style="font-size:.78rem">${c.subject_cn||'—'}</td>
-      <td style="font-size:.75rem;color:var(--muted)">${c.issuer_cn||'—'}</td>
-      <td style="font-family:var(--font-mono);font-size:.72rem">${c.signature_algorithm_name||c.signature_algorithm_oid||'—'}</td>
-      <td style="font-size:.75rem">${algos.join(', ')||'—'}</td>
+      <td style="font-family:var(--font-mono);font-size:.78rem">${esc(c.domain)}</td>
+      <td style="font-size:.78rem">${esc(c.subject_cn||'—')}</td>
+      <td style="font-size:.75rem;color:var(--muted)">${esc(c.issuer_cn||'—')}</td>
+      <td style="font-family:var(--font-mono);font-size:.72rem">${esc(c.signature_algorithm_name||c.signature_algorithm_oid||'—')}</td>
+      <td style="font-size:.75rem">${esc(algos.join(', '))||'—'}</td>
       <td>${typeTag}</td>
-      <td style="font-size:.75rem;color:var(--muted)">${(c.not_before||'').slice(0,10)||'—'}</td>
+      <td style="font-size:.75rem;color:var(--muted)">${esc((c.not_before||'').slice(0,10))||'—'}</td>
       <td style="font-size:.75rem;color:${expColor}">${c.days_to_expiry != null ? c.days_to_expiry+'d' : '—'}</td>
     </tr>`;
   }).join('');
@@ -2913,7 +2916,7 @@ async function populateRoadmapRunSel() {
   const runs = await r.json();
   const sel = document.getElementById('rm-run-sel');
   if (!sel) return;
-  const extra = runs.map(r => `<option value="${r.run_id}">${r.run_id} — ${(r.started_at||'').slice(0,10)} (${r.status})</option>`).join('');
+  const extra = runs.map(r => `<option value="${esc(r.run_id)}">${esc(r.run_id)} — ${esc((r.started_at||'').slice(0,10))} (${esc(r.status)})</option>`).join('');
   sel.innerHTML = '<option value="">Latest assessment per domain</option>' + extra;
   // Also populate the reassess run selector in scan view
   const expSel = document.getElementById('export-run');
@@ -2922,7 +2925,7 @@ async function populateRoadmapRunSel() {
 
 async function loadRoadmapTable() {
   const run_id = document.getElementById('rm-run-sel')?.value || '';
-  const url = '/api/roadmap' + (run_id ? `?run_id=${run_id}` : '');
+  const url = '/api/roadmap' + (run_id ? `?run_id=${encodeURIComponent(run_id)}` : '');
   const r = await fetch(url);
   const domains = await r.json();
   renderRoadmapTable(domains);
@@ -2956,7 +2959,7 @@ function renderRoadmapTable(domains) {
       <td style="text-align:center">${p2 ? `<span style="color:var(--moderate)">${p2}</span>` : '—'}</td>
       <td style="text-align:center">${p3 ? `<span style="color:#a78bfa">${p3}</span>` : '—'}</td>
       <td style="font-size:.75rem;font-family:var(--font-mono)">${emin}–${emax}d</td>
-      <td style="font-size:.75rem;color:var(--muted)">${completion||'—'}</td>
+      <td style="font-size:.75rem;color:var(--muted)">${esc(completion)||'—'}</td>
     </tr>`;
   }).join('');
 }
@@ -3213,10 +3216,10 @@ async function loadSchedules() {
     <thead><tr><th>#</th><th>Name</th><th>Interval</th><th>Next Run</th><th>Last Run</th><th>Status</th></tr></thead>
     <tbody>${schedules.map(s => `<tr>
       <td style="font-family:var(--font-mono)">${s.id}</td>
-      <td>${s.name||'—'}</td>
+      <td>${esc(s.name||'—')}</td>
       <td>${s.interval_days}d</td>
-      <td style="color:var(--muted);font-size:.78rem">${(s.next_run||'').slice(0,16)||'—'}</td>
-      <td style="color:var(--muted);font-size:.78rem">${(s.last_run||'').slice(0,16)||'never'}</td>
+      <td style="color:var(--muted);font-size:.78rem">${esc((s.next_run||'').slice(0,16))||'—'}</td>
+      <td style="color:var(--muted);font-size:.78rem">${esc((s.last_run||'').slice(0,16))||'never'}</td>
       <td><span style="color:${s.enabled?'var(--ready)':'var(--muted)'}">${s.enabled?'active':'paused'}</span></td>
     </tr>`).join('')}</tbody>
   </table>`;
@@ -3312,7 +3315,7 @@ async function grLoadReport() {
     cf.innerHTML = '<option value="">All Countries</option>' +
       countries.map(cc => {
         const name = (_grFiltered.find(o => o.country_code === cc)||{}).country || cc;
-        return `<option value="${cc}">${cc}${name ? ' – ' + esc(name) : ''}</option>`;
+        return `<option value="${esc(cc)}">${esc(cc)}${name ? ' – ' + esc(name) : ''}</option>`;
       }).join('');
     cf.style.display = '';
   } else {
@@ -3501,7 +3504,7 @@ function grRenderBars() {
     rows += `
       <text x="${PAD_L}" y="${y + BAR_H - 5}" fill="#94a3b8" font-size="9.5" font-family="system-ui">${esc(label)}</text>
       <rect x="${PAD_L + 60}" y="${y+2}" width="${bw}" height="${BAR_H-4}" fill="${col}" opacity="0.8" rx="3">
-        <title>${o.name}: ${o.avg_score != null ? o.avg_score.toFixed(1) : 'N/A'}</title>
+        <title>${esc(o.name)}: ${o.avg_score != null ? o.avg_score.toFixed(1) : 'N/A'}</title>
       </rect>
       <text x="${PAD_L + 64 + bw}" y="${y + BAR_H - 5}" fill="${col}" font-size="9" font-family="monospace">${o.avg_score != null ? o.avg_score.toFixed(0) : 'N/A'}</text>`;
   });

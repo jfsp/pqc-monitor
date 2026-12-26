@@ -9,6 +9,7 @@ Copyright (C) 2024 PQC-Monitor Contributors
 AI-assisted development: portions generated with Claude (Anthropic)
 """
 
+import hashlib
 import logging
 import threading
 import time
@@ -17,7 +18,7 @@ from urllib.parse import urlparse
 
 from flask import (
     Blueprint, request, redirect, url_for,
-    render_template_string, session, current_app, jsonify
+    render_template_string, session, current_app, jsonify, make_response
 )
 
 from auth.middleware import (
@@ -51,6 +52,33 @@ def _rate_limited(ip: str) -> bool:
         if key[1] < current_min - 2:
             del _login_attempts[key]
     return _login_attempts[bucket] > _MAX_PER_MINUTE
+
+
+# ── Known browsers (login throttling, AuthStore.authenticate) ─────────────────
+
+def _device_cookie(username: str) -> str:
+    """Cookie name: one per account, so several people can share a browser."""
+    return "pqc_device_" + hashlib.sha256(
+        username.strip().lower().encode("utf-8")).hexdigest()[:16]
+
+
+def _device_token(username: str) -> str:
+    return request.cookies.get(_device_cookie(username), "")[:128]
+
+
+def _remember_browser(response, user):
+    """
+    Give this browser its own count of failed logins. The cookie grants no
+    access: a password is still needed.
+    """
+    store = current_app.config["AUTH_STORE"]
+    response = make_response(response)
+    response.set_cookie(
+        _device_cookie(user.username),
+        store.remember_device(user.id, _device_token(user.username)),
+        max_age=store.DEVICE_DAYS * 86400, httponly=True, samesite="Lax",
+        secure=current_app.config["SESSION_COOKIE_SECURE"])
+    return response
 
 
 def _safe_next(next_url: str) -> str:
@@ -91,7 +119,8 @@ def login():
             username = request.form.get("username", "").strip()
             password = request.form.get("password", "")
             provider = current_app.config.get("AUTH_PROVIDER")
-            user = provider.authenticate(username, password) if provider else None
+            user = provider.authenticate(username, password, _device_token(username)) \
+                if provider else None
 
             if user:
                 login_user(user)
@@ -100,11 +129,15 @@ def login():
 
                 # Forced password change (admin-set temp password / reset policy)
                 if getattr(user, "must_change_password", False):
-                    return redirect(url_for("auth_bp.change_password"))
+                    return _remember_browser(
+                        redirect(url_for("auth_bp.change_password")), user)
 
-                return redirect(_safe_next(next_url))
+                return _remember_browser(redirect(_safe_next(next_url)), user)
             else:
-                error = "Invalid username or password."
+                # Shown for every failure, so it does not tell which case applies.
+                error = ("Invalid username or password. After several failed "
+                         "attempts, sign-in is paused for a while: wait, or use "
+                         "“Forgot password?”.")
                 store = current_app.config.get("AUTH_STORE")
                 if store:
                     store.log(
@@ -149,7 +182,8 @@ def change_password():
         provider = current_app.config.get("AUTH_PROVIDER")
         store    = current_app.config.get("AUTH_STORE")
 
-        if not provider.authenticate(user.username, current_pw):
+        if not provider.authenticate(user.username, current_pw,
+                                     _device_token(user.username)):
             error = "Current password is incorrect."
         elif len(new_pw) < 10:
             error = "New password must be at least 10 characters."
@@ -166,10 +200,11 @@ def change_password():
             _audit("password_changed", detail="self-service")
             success = "Password changed successfully."
 
-    return render_template_string(
+    page = render_template_string(
         _CHANGE_PW_HTML, user=user, error=error, success=success,
         csrf_token=issue_token()
     )
+    return _remember_browser(page, user) if success else page
 
 
 # ── Forgot / reset password ───────────────────────────────────────────────────
@@ -182,12 +217,12 @@ def _send_reset_link(store, mailer, user, ip: str, ttl: int, link_tpl: str):
     """
     Create the token and e-mail the link. Runs in a thread: SMTP takes seconds,
     and waiting for it in the request showed which accounts exist. One link per
-    account every two minutes, so the form cannot flood a mailbox or keep
-    cancelling the link the user is about to open.
+    account every two minutes and at most five usable ones, so the form
+    cannot flood a mailbox.
     """
     try:
         store.purge_expired_reset_tokens()
-        if store.reset_requested_recently(user.id):
+        if store.reset_limit_reached(user.id):
             store.log(user_id=user.id, username=user.username,
                       action="password_reset_requested",
                       ip_address=ip, detail="not sent (repeated)")
@@ -290,8 +325,11 @@ def reset_password(token):
                           username=(u.username if u else "unknown"),
                           action="password_reset_completed",
                           ip_address=_get_client_ip())
-                return render_template_string(
+                page = render_template_string(
                     _RESET_DONE_HTML, version=_get_version())
+                # The link proves control of the mailbox: this browser can now
+                # sign in even while the account is under attack.
+                return _remember_browser(page, u) if u else page
 
     # GET (or POST error): only show the form if the token is still valid.
     valid = bool(store and store.peek_reset_token(token))
@@ -421,7 +459,7 @@ a { color:var(--accent); font-size:.82rem; display:block; margin-top:1rem; text-
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>Current password</label>
     <input type="password" name="current_password" required>
-    <label>New password (min 10 characters)</label>
+    <label>New password (min 10 characters, 15 or more recommended)</label>
     <input type="password" name="new_password" required>
     <label>Confirm new password</label>
     <input type="password" name="confirm_password" required>
@@ -514,7 +552,7 @@ a { color:var(--accent); font-size:.8rem; display:block; margin-top:1rem; text-a
   {% if valid %}
   <form method="post" action="/reset/{{ token }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label>New password (min 10 characters)</label>
+    <label>New password (min 10 characters, 15 or more recommended)</label>
     <input type="password" name="new_password" autocomplete="new-password" required>
     <label>Confirm new password</label>
     <input type="password" name="confirm_password" autocomplete="new-password" required>

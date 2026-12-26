@@ -236,6 +236,8 @@ class AuthStore:
                 "session_epoch=session_epoch+1 WHERE id=?",
                 (pw_hash, user_id)
             )
+            # Whoever knew the old password may hold a known-browser cookie.
+            conn.execute("DELETE FROM login_devices WHERE user_id=?", (user_id,))
 
     def set_must_change_password(self, user_id: int, flag: bool = True):
         with self._connect() as conn:
@@ -262,18 +264,14 @@ class AuthStore:
                            request_ip: str = "") -> str:
         """
         Create a single-use password-reset token. Returns the RAW token
-        (only the SHA-256 hash is stored). Any outstanding tokens for the
-        user are invalidated first, so only the newest link works.
+        (only the SHA-256 hash is stored). Earlier links stay valid until
+        they expire or one of them is used: if a new request cancelled them,
+        anyone could keep cancelling the link its owner is about to open.
         """
         raw = secrets.token_urlsafe(32)
         now = datetime.now(timezone.utc)
         expires = now + timedelta(minutes=max(1, ttl_minutes))
         with self._connect() as conn:
-            conn.execute(
-                "UPDATE password_reset_tokens SET used_at=? "
-                "WHERE user_id=? AND used_at IS NULL",
-                (now.isoformat(), user_id)
-            )
             conn.execute(
                 "INSERT INTO password_reset_tokens "
                 "(user_id, token_hash, created_at, expires_at, request_ip) "
@@ -294,16 +292,18 @@ class AuthStore:
             ).fetchone()
         return row["user_id"] if row else None
 
-    def reset_requested_recently(self, user_id: int, seconds: int = 120) -> bool:
-        """True if a reset link was created for this user in the last `seconds`."""
-        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
+    def reset_limit_reached(self, user_id: int, seconds: int = 120,
+                            max_live: int = 5) -> bool:
+        """True if this user got a reset link in the last `seconds`, or already
+        has `max_live` usable ones. Keeps the public form from flooding a mailbox."""
+        now = datetime.now(timezone.utc)
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT 1 FROM password_reset_tokens "
-                "WHERE user_id=? AND created_at > ? LIMIT 1",
-                (user_id, cutoff)
-            ).fetchone()
-        return row is not None
+            newest, live = conn.execute(
+                "SELECT MAX(created_at), COALESCE(SUM(used_at IS NULL AND expires_at > ?), 0) "
+                "FROM password_reset_tokens WHERE user_id=?",
+                (now.isoformat(), user_id)).fetchone()
+        return live >= max_live or bool(
+            newest and newest > (now - timedelta(seconds=seconds)).isoformat())
 
     def consume_reset_token(self, raw_token: str) -> Optional[int]:
         """
@@ -483,17 +483,24 @@ class AuthStore:
 
     # ── Authentication ────────────────────────────────────────────────────────
 
-    MAX_FAILED_ATTEMPTS = 10
-    LOCKOUT_MINUTES     = 15
+    # Throttling (NIST SP 800-63B-4 §3.2.2, OWASP "device cookies"). Failures are
+    # counted per known browser, and per account for all other browsers together,
+    # so an outsider who knows a username cannot lock its owner out.
+    FREE_ATTEMPTS       = 5      # failures before the first wait
+    MAX_WAIT_SECONDS    = 3600   # 30 s, doubling with every failure up to this
+    MAX_FAILED_ATTEMPTS = 100    # then only the e-mailed reset link (or an admin)
+    DEVICE_DAYS         = 180    # life of a known-browser cookie
+    MAX_DEVICES         = 20     # per user, newest kept
 
     # A precomputed hash to compare against when the user does not exist, so
     # response timing does not reveal whether a username is registered.
     _DUMMY_HASH = generate_password_hash("pqc-monitor-timing-equaliser")
 
-    def authenticate(self, username: str, password: str) -> Optional[User]:
+    def authenticate(self, username: str, password: str,
+                     device_token: str = "") -> Optional[User]:
         """
         Validate credentials. Returns User on success, None on failure.
-        Tracks failed attempts and enforces account lockout.
+        device_token: the known-browser cookie of this user, if there is one.
         """
         user = self.get_user_by_username(username)
         if not user or not user.is_active:
@@ -501,50 +508,97 @@ class AuthStore:
             check_password_hash(self._DUMMY_HASH, password)
             return None
 
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT failed_logins, locked_until FROM users WHERE id=?",
-                (user.id,)
-            ).fetchone()
-
-        failed = row["failed_logins"] or 0
-        locked_until = row["locked_until"]
-        now = datetime.now(timezone.utc).isoformat()
-
-        if locked_until and locked_until > now:
-            logger.warning(f"Login blocked (locked): {user.username!r}")
+        now = datetime.now(timezone.utc)
+        bucket = self._login_bucket(user.id, device_token, now)
+        if bucket is None:
+            logger.warning(f"Login blocked (throttled): {user.username!r}")
             check_password_hash(self._DUMMY_HASH, password)   # same timing
             return None
 
         if not check_password_hash(user.password_hash, password):
-            new_failed = failed + 1
-            if new_failed >= self.MAX_FAILED_ATTEMPTS:
-                from datetime import timedelta
-                until = (datetime.now(timezone.utc) +
-                         timedelta(minutes=self.LOCKOUT_MINUTES)).isoformat()
-                with self._connect() as conn:
-                    conn.execute(
-                        "UPDATE users SET failed_logins=?, locked_until=? WHERE id=?",
-                        (new_failed, until, user.id)
-                    )
-                logger.warning(f"Account locked after {new_failed} failures: {user.username!r}")
-            else:
-                with self._connect() as conn:
-                    conn.execute(
-                        "UPDATE users SET failed_logins=? WHERE id=?",
-                        (new_failed, user.id)
-                    )
+            self._count_failure(bucket, now)
             return None
 
-        # Success — reset failure counter and record last login
-        ts = datetime.now(timezone.utc).isoformat()
+        # Success: earlier failures no longer count, for any browser.
+        ts = now.isoformat()
         with self._connect() as conn:
             conn.execute(
                 "UPDATE users SET failed_logins=0, locked_until=NULL, last_login=? WHERE id=?",
                 (ts, user.id)
             )
+            conn.execute(
+                "UPDATE login_devices SET failed_logins=0, locked_until=NULL "
+                "WHERE user_id=? AND failed_logins > 0", (user.id,))
         user.last_login = ts
         return user
+
+    # Where failures are counted: UPDATE target per bucket kind (constants).
+    _BUCKETS = {"device": ("login_devices", "token_hash"), "account": ("users", "id")}
+
+    def _login_bucket(self, user_id: int, device_token: str, now: datetime):
+        """
+        (kind, key) of the failure counter for this attempt, or None if it has
+        to wait. A known browser that used up its attempts is treated like an
+        unknown one.
+        """
+        def is_open(row) -> bool:
+            return (row["failed_logins"] or 0) < self.MAX_FAILED_ATTEMPTS and not (
+                row["locked_until"] and row["locked_until"] > now.isoformat())
+
+        with self._connect() as conn:
+            if device_token:
+                key = self._hash_token(device_token)
+                oldest = (now - timedelta(days=self.DEVICE_DAYS)).isoformat()
+                row = conn.execute(
+                    "SELECT failed_logins, locked_until FROM login_devices "
+                    "WHERE token_hash=? AND user_id=? AND created_at > ?",
+                    (key, user_id, oldest)).fetchone()
+                if row and is_open(row):
+                    return "device", key
+            row = conn.execute(
+                "SELECT failed_logins, locked_until FROM users WHERE id=?",
+                (user_id,)).fetchone()
+        return ("account", user_id) if row and is_open(row) else None
+
+    def _count_failure(self, bucket, now: datetime):
+        """Add one failure and set the wait before the next attempt."""
+        kind, key = bucket
+        table, col = self._BUCKETS[kind]
+        with self._connect() as conn:
+            # One atomic UPDATE first: Gunicorn workers count in parallel.
+            conn.execute(f"UPDATE {table} SET failed_logins=COALESCE(failed_logins,0)+1 "
+                         f"WHERE {col}=?", (key,))
+            row = conn.execute(f"SELECT failed_logins FROM {table} WHERE {col}=?",
+                               (key,)).fetchone()
+            extra = (row[0] if row else 0) - self.FREE_ATTEMPTS
+            if extra >= 0:
+                wait = min(30 * 2 ** min(extra, 10), self.MAX_WAIT_SECONDS)
+                conn.execute(f"UPDATE {table} SET locked_until=? WHERE {col}=?",
+                             ((now + timedelta(seconds=wait)).isoformat(), key))
+                logger.warning("Login failures for %s %s: %d, next attempt in %d s",
+                               kind, str(key)[:8], row[0], wait)
+
+    def remember_device(self, user_id: int, old_token: str = "") -> str:
+        """
+        Make this browser known after a successful login or e-mailed reset.
+        Returns the cookie value; only its SHA-256 is stored. The browser's
+        previous token is replaced.
+        """
+        token = secrets.token_urlsafe(32)
+        now = datetime.now(timezone.utc)
+        with self._connect() as conn:
+            conn.execute("DELETE FROM login_devices WHERE token_hash=? AND user_id=?",
+                         (self._hash_token(old_token or ""), user_id))
+            conn.execute("INSERT INTO login_devices (token_hash, user_id, created_at) "
+                         "VALUES (?,?,?)",
+                         (self._hash_token(token), user_id, now.isoformat()))
+            conn.execute("DELETE FROM login_devices WHERE created_at < ?",
+                         ((now - timedelta(days=self.DEVICE_DAYS)).isoformat(),))
+            conn.execute("DELETE FROM login_devices WHERE user_id=? AND token_hash NOT IN "
+                         "(SELECT token_hash FROM login_devices WHERE user_id=? "
+                         "ORDER BY created_at DESC LIMIT ?)",
+                         (user_id, user_id, self.MAX_DEVICES))
+        return token
 
     # ── Domain list assignment ────────────────────────────────────────────────
 

@@ -57,7 +57,7 @@ Gmail app passwords must be entered **without** the display spaces (16 chars);
 
 Decisions locked (from Javier): 2FA **optional for all users**, **TOTP**.
 Forgotten-password reset (Phase 1) is done. Migration numbering: Phase 1 took
-v18, so **2FA is schema v19** and the next feature after that is v20+.
+v18, v19 by the login throttling (HANDOVER.md §8.9, delta S4), so **2FA is schema v20**.
 
 ## Decisions locked (historical, from the original spec)
 - Forgotten-password reset **by email**, mailer **optional** — DONE in Phase 1.
@@ -90,7 +90,7 @@ Key facts that constrain the design:
 - **Schema version is 18** (v18 = `password_reset_tokens`,
   `users.must_change_password`, `users.session_epoch`). Add new migrations at
   the END of `MIGRATIONS` in `data/migrations.py` — never edit existing entries.
-  **v19 is reserved for Phase 2 TOTP 2FA**; anything else takes v20+. Runner:
+  **v19 = login throttling; Phase 2 TOTP 2FA is v20** (always take the next free number). Runner:
   `apply_migrations()` is idempotent and tolerates "column already present".
 - Auth tables evolve through `data/migrations.py` now (that is where
   `user_organisations` v-tables were added), **not** through
@@ -283,9 +283,9 @@ redirect to `/change-password` before granting normal access.
 dependency: render the `otpauth://` URI as a QR **client-side** in the browser
 (small JS lib or inline), and always show the manual base32 secret as fallback.
 
-## 2. Schema — migration v19
+## 2. Schema — migration v20
 ```sql
--- v19: TOTP 2FA
+-- v20: TOTP 2FA
 ALTER TABLE users ADD COLUMN totp_secret     TEXT;      -- encrypted at rest, see below
 ALTER TABLE users ADD COLUMN totp_enabled    INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN totp_confirmed_at TEXT;
@@ -358,11 +358,11 @@ purely reset-focused.
 - Login: no-2FA user unchanged; 2FA user blocked until valid OTP; pending state
   times out; OTP brute force locks out.
 - Admin disable-2FA restores password-only login.
-- Migration v19 applies on a prod DB copy; re-run no-op.
+- Migration v20 applies on a prod DB copy; re-run no-op.
 - `py_compile` all changed files.
 
 ## 10. File inventory (Phase 2)
-- MOD `data/migrations.py` (v19), `auth/store.py`, `auth/models.py` (User: 2fa
+- MOD `data/migrations.py` (v20), `auth/store.py`, `auth/models.py` (User: 2fa
   fields + `to_dict`), `auth/auth_routes.py` (login flow + `/login/2fa`),
   `app_routes.py` (profile/security page, email change), `admin/routes.py`
   (disable-2fa, users column), `requirements.txt` (`pyotp`),
@@ -371,7 +371,7 @@ purely reset-focused.
 ---
 
 # Rollout & safety notes
-- Apply migrations against a **copy** of the live DB first; both v18 and v19 are
+- Apply migrations against a **copy** of the live DB first; both v18 and v20 are
   additive (new tables + `ADD COLUMN` with defaults) so they are safe on the
   populated prod DB, but verify re-run idempotency.
 - Deliver each phase as Javier expects: ready-to-deploy files in a zip, every

@@ -104,11 +104,15 @@ differ from another user's.
 
 Open the tool URL and sign in with your username and password.
 
-- After **10 consecutive failed attempts** the account is locked for **15 minutes**.
+- After **5 failed attempts** you have to wait before trying again: 30 seconds at first, up to
+  1 hour. Browsers you have signed in with before are counted separately, so other people's
+  failed attempts do not affect them.
+- After **100 failed attempts in a row**, a new browser can only sign in after a password reset by
+  email.
 - Browser sessions last **8 hours**.
 - If an administrator issued you a temporary password, you are redirected to a forced
   password-change screen and cannot use the tool until you set a new one.
-- Passwords must be **at least 10 characters**.
+- Passwords must be **at least 10 characters**; **15 or more** are recommended.
 
 > **SCREENSHOT PLACEHOLDER — `02-login.png`**
 > Login form, including the "Forgot password" link.
@@ -523,7 +527,7 @@ server.
 | PQC line reads "negotiated-only check" | Older record graded before server-group enumeration existed. Lower confidence — request a re-scan. |
 | SSL Labs shows "no report" | Nothing cached for that domain. Follow the ssllabs.com link, or ask an admin to request a fresh assessment. |
 | Signed out unexpectedly | Either the 8-hour session expired, or a password change invalidated all your sessions. |
-| Account locked | 10 failed logins triggers a 15-minute lockout. Wait it out or use password reset. |
+| Account locked | Repeated failed logins pause sign-in for 30 seconds to 1 hour. Wait, use a browser you have signed in with before, or reset the password by email. |
 
 ---
 

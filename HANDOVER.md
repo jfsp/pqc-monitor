@@ -552,8 +552,7 @@ split was not used).
 > (`password_reset_tokens`, `users.must_change_password`, `users.session_epoch`).
 > The §10 backlog previously earmarked v18 for T1-2 (geography on domain lists)
 > — that and any other pending schema change must use the **next free version**.
-> Phase 2 (2FA) is planned for **v19**; the next schema feature after that is
-> v20+. v1.12.0 deliberately added **no** migration to keep v19 free.
+> v19 is the login throttling (§8.9 S4); Phase 2 (2FA) is planned for **v20**.
 
 ### 2.12a — v1.12.0: domain detail screen and dashboard loading (2026-09-19)
 
@@ -1035,7 +1034,7 @@ pqc-monitor/
 │   └── app.py              # DASHBOARD_HTML SPA + legacy create_app() (dev only)
 ├── data/
 │   ├── database.py         # Database class: all SQLite queries
-│   ├── migrations.py       # Schema migration runner (current: v18)
+│   ├── migrations.py       # Schema migration runner (current: v19)
 │   ├── trends.py           # Time-bucketed trend aggregation, pure functions (NEW v1.12.0)
 │   ├── geo_inference.py    # TLD-based country/region inference
 │   └── tld_geo.csv         # ccTLD → country_code/country/region mapping
@@ -1207,9 +1206,9 @@ not scanned.
 
 ## 5. Database Schema
 
-**Current schema version:** 18 (managed by `data/migrations.py`). v18 added the
-auth reset tables/columns; **v19 is reserved for Phase 2 TOTP 2FA**, so any other
-pending schema change takes v20+. (v1.12.0 added no migration.)
+**Current schema version:** 19 (managed by `data/migrations.py`). v18 added the
+auth reset tables/columns, v19 `login_devices` (login throttling, §8.9 S4). Phase 2
+TOTP 2FA is v20. Always take the next free number: the runner skips lower ones.
 
 ### Key tables
 
@@ -1289,6 +1288,13 @@ Indexes: `idx_prt_token(token_hash)`, `idx_prt_user(user_id)`.
 must_change_password INTEGER NOT NULL DEFAULT 0,
 session_epoch        INTEGER NOT NULL DEFAULT 0
 ```
+
+**`login_devices`** (v19) — known browsers, for login throttling (§8.9 S4)
+```sql
+token_hash TEXT PK (SHA-256 of the cookie), user_id INTEGER FK → users(id) ON DELETE CASCADE,
+created_at TEXT, failed_logins INTEGER, locked_until TEXT
+```
+Index: `idx_login_devices_user(user_id, created_at)`.
 
 **`scheduled_scans`** — schedules (the scheduler's source of truth)
 ```sql
@@ -1428,7 +1434,7 @@ Bulk collection is the scheduled sweep (§2.12b), not an endpoint.
 - `users.must_change_password` pins the user to `/change-password` (API returns
   403) until a new password is set.
 - Reset tokens: single-use, SHA-256-hashed at rest, 45-minute default TTL,
-  newest-token-wins, per-IP rate limited, audited; reset never auto-logs-in.
+  using one cancels the others, at most five usable per account, per-IP rate limited, audited; reset never auto-logs-in.
 - The session key comes from `PQC_SECRET_KEY`, else `dashboard.secret_key`; template or
   short values are refused and startup hard-fails in production (§8.9 S1.3); `authenticate()` runs a constant-time dummy hash for
   unknown usernames.
@@ -1721,6 +1727,26 @@ scheduler daemon at start and daily; `audit.retention_months` /
 early. It covers the `audit_log` table only: journald and Cloud Logging have
 their own retention. Tests: `tests/test_audit_retention.py`.
 
+**Delta S4 — login throttling (schema v19).** Anyone who knew a username could
+keep the account locked: ten failures locked it for 15 minutes, and then one more
+locked it again. Design: OWASP "device cookies" and NIST SP 800-63B-4 §3.2.2.
+Tests: `tests/test_login_throttle.py`.
+
+- `AuthStore.authenticate(username, password, device_token)` counts failures in
+  `login_devices` for a known browser, in `users` for all others. 5 free attempts,
+  then 30 s doubling to 1 h, stop at 100. A known browser that is blocked falls
+  back to the shared count. Attempts made during a wait are not counted.
+- The `pqc_device_<hash of username>` cookie is a random token, stored as SHA-256
+  like the reset tokens (revocable, unlike an HMAC cookie). It grants no access. It
+  is set after a login, a password change and an e-mailed reset, and replaced
+  each time. `set_password()` revokes all of the user's browsers.
+- Any successful login clears all of the user's counts.
+- Deviation from NIST: after 100 failures the password still works from known
+  browsers.
+- Recovery needs `mail.enabled`, `reset.base_url` and a real e-mail address on
+  every account. Last resort, on the server:
+  `UPDATE users SET failed_logins=0, locked_until=NULL WHERE username='…';`
+
 Checked and found sound: SQL (parameterised; the f-strings only build column
 allow-lists and placeholders), CSRF guard, password hashing, reset tokens
 (hashed, single use, expiring), RBAC on every `/admin` and `/app` route,
@@ -1732,12 +1758,9 @@ scoping and file name.
   an XSS that gets past `esc()`. Fix together with [T4-4].
 - Accepted (2026-12-26): reset tokens are part of the URL, so nginx, Gunicorn and
   Cloud Logging record them. They are single use and expire after 45 minutes.
-- Ten wrong passwords lock an account for 15 minutes, and after that a single
-  wrong password locks it again (the counter is only cleared by a login):
-  anyone who knows a username can keep it locked. 2FA (UM-2) allows a softer rule.
-- Migration numbers must be applied in order: `apply_migrations()` skips every
-  version at or below the current one. "v19 reserved, others use v20+" would make
-  v19 never run on a database that already has v20. Take the next free number.
+- Delta S4 residual: during an attack, a user on a browser never used before has
+  to go through the reset e-mail. Trying one password on many accounts is limited
+  only per IP address.
 - S2.4 resolves the name before connecting; a DNS answer that changes in between
   (rebinding) is not caught.
 - `test_low_fixes…test_one_row_per_domain` fails on the audited tree:
@@ -1959,8 +1982,8 @@ synced. New Python modules must be added to `WEB_TRIGGERS` or `SCHEDULER_TRIGGER
 ### Tier 1 — Config / data changes only
 
 - **[T1-1]** Fix AV false positives — move cipher strings to JSON, replace dynamic imports
-- **[T1-2]** Geography / region on domain lists — schema **v20+** (v18 was
-  consumed by the auth reset feature, v19 is reserved for 2FA)
+- **[T1-2]** Geography / region on domain lists — schema: next free version
+  after 2FA (v20)
 - **[T1-3]** Expiry warnings in dashboard — `cert_expiry_days` already stored
 - **[T1-4]** Export roadmap as PDF/DOCX
 - **[T1-5]** Asset criticality weighting
@@ -1994,7 +2017,7 @@ synced. New Python modules must be added to `WEB_TRIGGERS` or `SCHEDULER_TRIGGER
   enforced for self-service. Follow-up: add the missing automated tests for the
   Phase 1 paths (see §2.12).
 - **[UM-2]** **2FA (TOTP), optional per user — Phase 2, next session.** Schema
-  **v19**; `pyotp` dependency; QR rendered client-side. Changes the login flow
+  **v20**; `pyotp` dependency; QR rendered client-side. Changes the login flow
   (intermediate pending-2FA state), backup codes, admin disable-path. Full
   design in `HANDOVER_user_mgmt.md` §Phase 2.
 - **[UM-3]** Self-service **email change** (require current password; optional
@@ -2255,7 +2278,7 @@ python3 scripts/fix_notls_level.py
 
 ## Appendix C — Adding a New Feature: Checklist
 
-1. **New DB columns** → add migration to `data/migrations.py`, bump version (v19 is reserved for TOTP)
+1. **New DB columns** → add migration to `data/migrations.py`, next free number (v20 is planned for TOTP)
 2. **New DB methods** → add to `data/database.py` `Database` class
 3. **New scan step** → add module in `scanner/`, wire into `orchestrator._scan_domain`
    (external rate-limited services such as SSL Labs belong in a scheduled job, not the scan)

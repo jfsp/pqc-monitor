@@ -113,6 +113,8 @@ range, projected scores, `items_json` for the detail).
   **community_organisations**.
 - **domain_lists** — saved domain sets (`domains_json`); schedules reference
   them.
+- **login_devices** — browsers a user has signed in with (hash of a random cookie),
+  each with its own count of failed logins; other browsers share `users.failed_logins`.
 - **users** — `role` ∈ {`admin`, `analyst`, `community_manager`};
   `password_hash`, `failed_logins`, `locked_until` for auth/lockout.
 - **user_organisations / user_communities / user_domain_lists** — grant

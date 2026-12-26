@@ -785,10 +785,11 @@ def check_access_and_schedules(conn, st, rep: Report) -> None:
     for uid, u in sorted(users.items()):
         if u["role"] not in allowed_roles:
             rep.add("ERROR", sec, f"users[{uid}] {u['username']!r}: unknown role {u['role']!r}")
-        if u["locked_until"] and u["locked_until"] < now and (u["failed_logins"] or 0) > 0:
-            rep.add("INFO", sec,
-                    f"users[{uid}] {u['username']!r}: lockout expired but "
-                    f"failed_logins={u['failed_logins']} never reset",
+        # Keep in step with AuthStore.MAX_FAILED_ATTEMPTS. Lower counts are normal.
+        if (u["failed_logins"] or 0) >= 100:
+            rep.add("WARN", sec,
+                    f"users[{uid}] {u['username']!r}: {u['failed_logins']} failed logins in "
+                    f"a row — new browsers can only sign in after an e-mailed reset",
                     [f"UPDATE users SET failed_logins=0, locked_until=NULL WHERE id={uid};"])
     if users and not any(u["role"] == "admin" and u["is_active"] for u in users.values()):
         rep.add("ERROR", sec, "no active admin user exists — the instance is unmanageable")

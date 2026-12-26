@@ -47,7 +47,8 @@ class AuthProvider:
     A future SAMLAuthProvider would parse the SAML assertion here.
     """
 
-    def authenticate(self, username: str, password: str) -> Optional[User]:
+    def authenticate(self, username: str, password: str,
+                     device_token: str = "") -> Optional[User]:
         raise NotImplementedError
 
     def get_user(self, user_id: int) -> Optional[User]:
@@ -60,8 +61,9 @@ class LocalAuthProvider(AuthProvider):
     def __init__(self, store):
         self._store = store
 
-    def authenticate(self, username: str, password: str) -> Optional[User]:
-        return self._store.authenticate(username, password)
+    def authenticate(self, username: str, password: str,
+                     device_token: str = "") -> Optional[User]:
+        return self._store.authenticate(username, password, device_token)
 
     def get_user(self, user_id: int) -> Optional[User]:
         return self._store.get_user_by_id(user_id)

@@ -125,7 +125,7 @@ pqc-monitor/
 │
 ├── data/
 │   ├── database.py             # SQLite storage layer
-│   ├── migrations.py           # Incremental schema versioning (current: v18)
+│   ├── migrations.py           # Incremental schema versioning (current: v19)
 │   ├── trends.py               # Time-bucketed trend aggregation (Trends tab)
 │   ├── geo_inference.py        # TLD-based country/region inference
 │   └── tld_geo.csv             # ccTLD → country_code/country/region mapping
@@ -564,7 +564,11 @@ Assignment workflow:
 - Sessions are signed cookies (HMAC-SHA256 via Flask/itsdangerous)
 - 8-hour session lifetime; HttpOnly + SameSite=Lax flags
 - Secure flag enabled in production (requires HTTPS)
-- 10 failed login attempts → 15-minute account lockout
+- Failed logins are counted per known browser, and per account for all other
+  browsers together: an outsider who knows a username cannot lock its owner out
+  of a browser already used. After 5 failures the wait grows from 30 seconds to 1
+  hour; after 100 in a row, new browsers need the e-mailed reset link
+- Passwords: at least 10 characters, 15 or more recommended
 - 10 login attempts per IP per minute rate limit
 - `dashboard.secret_key` hard-fails at startup in production instead of falling
   back to a per-process random value (which breaks multi-worker Gunicorn)
@@ -576,8 +580,8 @@ Assignment workflow:
 ### Password reset and forced change
 
 - **Self-service:** `/forgot` → emailed link → `/reset/<token>`. Tokens are
-  single-use, SHA-256-hashed at rest and expire (default 45 minutes); creating a
-  new one invalidates outstanding tokens. Responses are identical whether or not
+  single-use, SHA-256-hashed at rest and expire (default 45 minutes); using one
+  invalidates the others. At most five are usable at a time. Responses are identical whether or not
   the account exists; per-IP rate limited; every event audited; reset never
   auto-logs-in. Requires the optional mailer (`mail.enabled`) — without it,
   admin-mediated reset still works.

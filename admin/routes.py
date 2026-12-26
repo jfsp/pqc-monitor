@@ -801,7 +801,7 @@ select option { background:var(--panel); }
         </select>
       </div>
       <div class="form-group">
-        <label id="f-pw-label">Password * (min 10 chars)</label>
+        <label id="f-pw-label">Password * (min 10 chars, 15+ recommended)</label>
         <input type="password" id="f-password" autocomplete="new-password">
       </div>
       <div class="form-group">
@@ -836,7 +836,7 @@ select option { background:var(--panel); }
   <div class="modal">
     <h3>Reset Password — <span id="reset-username"></span></h3>
     <div class="form-group" style="margin-bottom:1rem">
-      <label>New Password (min 10 chars)</label>
+      <label>New Password (min 10 chars, 15+ recommended)</label>
       <input type="password" id="reset-pw-input" autocomplete="new-password">
     </div>
     <div class="form-actions">
@@ -973,7 +973,7 @@ function openCreateUser() {
   _editUserId = null;
   document.getElementById('modal-user-title').textContent = 'New User';
   document.getElementById('modal-user-submit').textContent = 'Create User';
-  document.getElementById('f-pw-label').textContent = 'Password * (min 10 chars)';
+  document.getElementById('f-pw-label').textContent = 'Password * (min 10 chars, 15+ recommended)';
   ['f-username','f-fullname','f-email','f-password'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('f-role').value = 'analyst';
   document.getElementById('f-active').value = '1';

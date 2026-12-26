@@ -14,6 +14,17 @@ This project uses [Semantic Versioning](https://semver.org/).
   deletes older events at start and once a day and records it as `audit.purged`.
   An invalid value deletes nothing.
 
+### Changed
+- **Login throttling replaces the 15-minute account lock** (schema **v19**).
+  Browsers that signed in before get a cookie and their own count of failures,
+  so an outsider can no longer lock a user out. All other browsers share one
+  count per account: 5 free attempts, then waits from 30 seconds to 1 hour, and
+  after 100 failures in a row only the e-mailed reset link (or an administrator)
+  lets a new browser in. Completing a reset makes the browser known.
+- A new reset link no longer cancels the earlier ones, which let anyone block a
+  password recovery. At most five links per account are usable at a time.
+- Password fields recommend 15 characters or more. The minimum stays at 10.
+
 ### Security
 - **Stored XSS (critical, no login needed).** The admin Audit Log wrote the
   username of failed logins into the page as HTML, so an anonymous login attempt

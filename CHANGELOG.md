@@ -55,6 +55,15 @@ This project uses [Semantic Versioning](https://semver.org/).
   `tests/test_cbom.py` validates generated CBOMs against the official
   CycloneDX 1.6 and 1.7 schemas when it is installed, and skips that check
   otherwise.
+- **Offered key-exchange groups over STARTTLS** (§8.8 #5, second part). Hosts
+  with no direct-TLS service (MX hosts on SMTP 25/587, IMAP 143, POP3 110) are
+  now enumerated over the upgraded connection, so they are graded on the
+  "offered" PQC basis like web hosts. The enumeration runs in server preference
+  order: offer every remaining group, record the one the HelloRetryRequest
+  selects, repeat. That takes offered + 1 sessions instead of one per
+  candidate, because mail servers rate-limit. `group_enum` blobs gain
+  `starttls`. `starttls_probe.starttls_upgrade()` is the shared
+  plaintext-upgrade step.
 
 ### Changed
 - `/api/organisations` returns, for community managers, the organisations of

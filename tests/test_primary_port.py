@@ -71,6 +71,13 @@ class TestSelection(unittest.TestCase):
         self.assertEqual(select_service_port(ok(587, 25), None), 25)
         self.assertEqual(select_service_port([], None), 443)
 
+    def test_starttls_port(self):
+        from scanner.orchestrator import select_starttls_port
+        ok = lambda *ports: [{"port": p, "success": True} for p in ports]
+        self.assertEqual(select_starttls_port(ok(143, 587, 25)), 25)
+        self.assertEqual(select_starttls_port(ok(143, 587)), 587)
+        self.assertIsNone(select_starttls_port(ok(389)))
+
 
 class TestScanDomainPorts(unittest.TestCase):
 
@@ -93,6 +100,7 @@ class TestScanDomainPorts(unittest.TestCase):
         def rec(name, result):
             def f(dom, port=443, **kw):
                 calls[name] = port
+                calls[name + ":kw"] = kw
                 return result(port)
             return f
 
@@ -144,8 +152,15 @@ class TestScanDomainPorts(unittest.TestCase):
         a = self.scan([25, 587])
         self.assertNotIn("chain", self.calls)
         self.assertNotIn("cipher_enum", self.calls)
-        self.assertNotIn("group_enum", self.calls)
+        # offered groups over SMTP STARTTLS (delta 09)
+        self.assertEqual(self.calls["group_enum"], 25)
+        self.assertEqual(self.calls["group_enum:kw"].get("starttls"), "smtp")
         self.assertEqual(a["service_type"], "smtp")
+
+    def test_direct_tls_group_enum_has_no_starttls(self):
+        self.scan([25, 465])
+        self.assertEqual(self.calls["group_enum"], 465)
+        self.assertIsNone(self.calls["group_enum:kw"].get("starttls"))
 
 
 class TestReassessServiceType(unittest.TestCase):

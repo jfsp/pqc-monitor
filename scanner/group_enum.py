@@ -34,7 +34,17 @@ Because we never complete the handshake, no local ML-KEM implementation is
 required. This works on any Python/OpenSSL, including stacks that cannot
 themselves perform a hybrid key exchange.
 
-Cost: one TCP connection + one flight per group (~10 groups → ~10 probes).
+Cost: one TCP connection + one flight per group (~15 groups → ~15 probes).
+
+STARTTLS services (SMTP 25/587, IMAP 143, POP3 110)
+──────────────────────────────────────────────────
+With starttls="smtp" etc. each connection first performs the plaintext
+upgrade (scanner.starttls_probe.starttls_upgrade). Mail servers rate-limit
+and greylist connections, so these hosts are enumerated in server preference
+order instead: offer every candidate group at once (empty key_share), record
+the group the HelloRetryRequest selects, drop it and repeat until the server
+alerts. That costs (offered groups + 1) sessions, typically 4-6, instead of
+one per candidate.
 
 SPDX-License-Identifier: GPL-3.0-or-later
 Copyright (C) 2024 PQC-Monitor Contributors
@@ -114,7 +124,8 @@ class GroupEnumResult:
     success: bool
     error: Optional[str] = None
 
-    offered_groups: list = field(default_factory=list)   # names, in probe order
+    offered_groups: list = field(default_factory=list)   # names; probe order (direct TLS)
+                                                         # or server preference (STARTTLS)
     unsupported_groups: list = field(default_factory=list)
     inconclusive_groups: list = field(default_factory=list)  # timeouts/resets
 
@@ -123,6 +134,7 @@ class GroupEnumResult:
     pqc_groups: list = field(default_factory=list)
     hybrid_only: bool = False        # PQC offered, all of it hybrid (good)
     tls13_supported: bool = False
+    starttls: Optional[str] = None   # "smtp" / "imap" / "pop3" when probed via STARTTLS
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -134,8 +146,10 @@ def _ext(ext_type: int, body: bytes) -> bytes:
     return struct.pack("!HH", ext_type, len(body)) + body
 
 
-def _build_client_hello(host: str, group_id: int) -> bytes:
-    """TLS 1.3 ClientHello offering exactly one group and an EMPTY key_share."""
+def _build_client_hello(host: str, group_id) -> bytes:
+    """TLS 1.3 ClientHello offering *group_id* (one id, or a list of ids in
+    preference order) and an EMPTY key_share."""
+    gids = [group_id] if isinstance(group_id, int) else list(group_id)
     # Extension: server_name (SNI) — omit for IP literals.
     exts = b""
     try:
@@ -151,8 +165,9 @@ def _build_client_hello(host: str, group_id: int) -> bytes:
     # supported_versions: TLS 1.3 only
     exts += _ext(0x002B, bytes([2]) + struct.pack("!H", 0x0304))
 
-    # supported_groups: ONLY the group under test
-    exts += _ext(0x000A, struct.pack("!HH", 2, group_id))
+    # supported_groups: ONLY the group(s) under test
+    gl = b"".join(struct.pack("!H", g) for g in gids)
+    exts += _ext(0x000A, struct.pack("!H", len(gl)) + gl)
 
     # key_share: EMPTY client_shares → forces HelloRetryRequest if group is supported
     exts += _ext(0x0033, struct.pack("!H", 0))
@@ -230,62 +245,117 @@ def _selected_group_from_server_hello(payload: bytes) -> Optional[int]:
     return None
 
 
-# ── Single-group probe ───────────────────────────────────────────────────────
+# ── Probes ───────────────────────────────────────────────────────────────────
 
-def _probe_group(host: str, port: int, name: str, gid: int,
-                 timeout: float) -> str:
-    """Return 'offered' | 'unsupported' | 'inconclusive'."""
+def _connect(host: str, port: int, timeout: float,
+             starttls: Optional[str] = None) -> socket.socket:
+    """TCP connection ready for a ClientHello (STARTTLS upgrade done)."""
+    s = socket.create_connection((host, port), timeout=timeout)
+    s.settimeout(timeout)
+    if starttls:
+        from scanner.starttls_probe import starttls_upgrade
+        try:
+            err = starttls_upgrade(s, starttls, timeout)
+        except Exception:
+            s.close()
+            raise
+        if err:
+            s.close()
+            raise ConnectionError(err)
+    return s
+
+
+def _hello(host: str, port: int, gids, timeout: float,
+           starttls: Optional[str] = None) -> tuple[str, Optional[int]]:
+    """Send one ClientHello offering *gids*.
+    Returns ('alert', None) | ('selected', group id) | ('inconclusive', None)."""
     try:
-        with socket.create_connection((host, port), timeout=timeout) as s:
-            s.settimeout(timeout)
-            s.sendall(_build_client_hello(host, gid))
+        with _connect(host, port, timeout, starttls) as s:
+            s.sendall(_build_client_hello(host, gids))
             ctype, payload = _recv_record(s)
-
             if ctype == 0x15:                     # Alert
                 # handshake_failure(40) / insufficient_security(71) → no common group
-                return "unsupported"
+                return "alert", None
             if ctype == 0x16:                     # Handshake
                 sel = _selected_group_from_server_hello(payload)
-                if sel is None:
-                    return "inconclusive"
-                if sel == gid:
-                    return "offered"
-                # Server named a different group than the only one we offered:
-                # non-conformant; treat as not offered.
-                logger.debug("%s:%d group %s → server selected 0x%04x",
-                             host, port, name, sel)
-                return "unsupported"
-            return "inconclusive"
+                if sel is not None:
+                    return "selected", sel
+            return "inconclusive", None
     except (socket.timeout, ConnectionError, OSError, ValueError) as e:
-        logger.debug("group probe %s:%d %s: %s", host, port, name, e)
-        return "inconclusive"
+        logger.debug("group probe %s:%d %s: %s", host, port, gids, e)
+        return "inconclusive", None
+
+
+def _probe_group(host: str, port: int, name: str, gid: int,
+                 timeout: float, starttls: Optional[str] = None) -> str:
+    """Return 'offered' | 'unsupported' | 'inconclusive'."""
+    verdict, sel = _hello(host, port, gid, timeout, starttls)
+    if verdict == "alert":
+        return "unsupported"
+    if verdict == "selected":
+        if sel == gid:
+            return "offered"
+        # Server named a different group than the only one we offered:
+        # non-conformant; treat as not offered.
+        logger.debug("%s:%d group %s → server selected 0x%04x", host, port, name, sel)
+        return "unsupported"
+    return "inconclusive"
+
+
+def _enumerate_by_preference(host: str, port: int, groups: dict[str, int],
+                             timeout: float, starttls: Optional[str],
+                             result: "GroupEnumResult"):
+    """Offer all remaining groups, record the one the server selects, drop
+    it, repeat until it alerts. offered_groups ends up in server preference
+    order; (offered + 1) connections."""
+    remaining = dict(groups)
+    by_id = {v: k for k, v in remaining.items()}
+    while remaining:
+        verdict, sel = _hello(host, port, list(remaining.values()), timeout, starttls)
+        if verdict == "alert":
+            result.unsupported_groups.extend(remaining)
+            return
+        name = by_id.get(sel) if verdict == "selected" else None
+        if name is None or name not in remaining:
+            if verdict == "selected":
+                logger.debug("%s:%d server selected 0x%04x, not offered", host, port, sel)
+            result.inconclusive_groups.extend(remaining)
+            return
+        result.offered_groups.append(name)
+        del remaining[name]
 
 
 # ── Public API ───────────────────────────────────────────────────────────────
 
 def enumerate_groups(domain: str, port: int = 443, timeout: float = 6.0,
-                     groups: Optional[dict[str, int]] = None) -> GroupEnumResult:
+                     groups: Optional[dict[str, int]] = None,
+                     starttls: Optional[str] = None) -> GroupEnumResult:
     """
     Enumerate the key-exchange groups *offered* by domain:port.
 
-    One TLS 1.3 ClientHello per candidate group; never completes a handshake,
-    so it needs no local PQC crypto support.
+    Direct TLS: one TLS 1.3 ClientHello per candidate group. STARTTLS
+    (starttls="smtp" / "imap" / "pop3"): server-preference enumeration after
+    the plaintext upgrade, see the module docstring. Never completes a
+    handshake, so it needs no local PQC crypto support.
     """
     groups = groups or GROUPS
     result = GroupEnumResult(
         domain=domain, port=port,
         timestamp=datetime.now(timezone.utc).isoformat(),
-        success=False,
+        success=False, starttls=starttls or None,
     )
 
-    for name, gid in groups.items():
-        verdict = _probe_group(domain, port, name, gid, timeout)
-        if verdict == "offered":
-            result.offered_groups.append(name)
-        elif verdict == "unsupported":
-            result.unsupported_groups.append(name)
-        else:
-            result.inconclusive_groups.append(name)
+    if starttls:
+        _enumerate_by_preference(domain, port, groups, timeout, starttls, result)
+    else:
+        for name, gid in groups.items():
+            verdict = _probe_group(domain, port, name, gid, timeout)
+            if verdict == "offered":
+                result.offered_groups.append(name)
+            elif verdict == "unsupported":
+                result.unsupported_groups.append(name)
+            else:
+                result.inconclusive_groups.append(name)
 
     # If every probe was inconclusive, the endpoint is unreachable / not TLS 1.3.
     if not result.offered_groups and not result.unsupported_groups:
@@ -302,8 +372,9 @@ def enumerate_groups(domain: str, port: int = 443, timeout: float = 6.0,
     )
 
     logger.info(
-        "Group enum %s:%d: %d offered (%s) — PQC: %s",
-        domain, port, len(result.offered_groups),
+        "Group enum %s:%d%s: %d offered (%s) — PQC: %s",
+        domain, port, f" ({starttls} STARTTLS)" if starttls else "",
+        len(result.offered_groups),
         ", ".join(result.offered_groups) or "none",
         ", ".join(result.pqc_groups) or "no",
     )

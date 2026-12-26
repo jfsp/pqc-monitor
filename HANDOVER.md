@@ -423,6 +423,16 @@ chosen over any `ssl`-module approach.
 
 Cost: one TCP connection per candidate group (~15/domain), on top of cipher enum.
 
+**STARTTLS (delta 09).** Hosts with no direct-TLS service are enumerated over
+SMTP (25 > 587 > 2525), IMAP 143 or POP3 110 STARTTLS
+(`enumerate_groups(..., starttls="smtp")`; the plaintext upgrade is
+`starttls_probe.starttls_upgrade()`, shared with `probe_starttls`). Mail servers
+rate-limit connections, so this path enumerates in **server preference order**:
+offer all remaining groups with an empty key_share, record the group the HRR
+selects, drop it, repeat until an alert. That is offered + 1 sessions (8 against a
+default OpenSSL 3.0 server, vs 15). `offered_groups` is then in server preference
+order, and the blob has `starttls: "smtp"`.
+
 #### Soundness control (GREASE)
 
 `group_enum.probe_negative_control()` probes RFC 8701 GREASE codepoints
@@ -1087,7 +1097,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW)
-├── tests/                  # 688 tests (597 at v1.12.0 + 91 since);
+├── tests/                  # 696 tests (597 at v1.12.0 + 99 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -1123,10 +1133,11 @@ orchestrator.scan_domain(domain)
   └── crypto_extractor   → parse certificate fields
   │   primary port = first successful direct-TLS port in
   │   443 > 8443 > 465 > 993 > 995 > 636 > 5061 > other (select_primary_port);
-  │   none (STARTTLS-only host) → the three probes below are skipped
+  │   none (STARTTLS-only host) → chain and cipher_enum are skipped;
+  │   group_enum runs over STARTTLS (25 > 587 > 2525 > 143 > 110)
   └── chain_validator    → chain as sent, on the primary port
   └── cipher_enum        → enumerate cipher suites (primary port)
-  └── group_enum         → offered key-exchange groups (PQC, primary port)
+  └── group_enum         → offered key-exchange groups (PQC, primary port or STARTTLS)
   └── cdn_detector       → CDN fingerprint (HTTP headers from a web port)
   └── shodan_client      → Shodan enrichment (optional, oss plan: shared dataset only)
   └── crypto_assessor    → score + findings → DomainAssessment
@@ -1464,6 +1475,10 @@ estate this is the dominant new scan cost. If it hurts, trim `GROUPS` to the
 8 PQC entries plus a classical sentinel; the classical groups are informational
 and do not affect the score. The probes are also trivially parallelisable
 (`ThreadPoolExecutor`, as `cipher_enum` already does) — not done yet.
+The preference-order method used for STARTTLS since delta 09
+(`_enumerate_by_preference`, offered + 1 connections) would also cut direct-TLS
+cost to about 5 per domain; it is not switched on there yet, because it reports
+in a different order and has had less production exposure.
 
 ### 8.3b Negotiated key-exchange group is unreadable from Python
 
@@ -1577,6 +1592,10 @@ by the CBOM delivery. The plan is to fix them as separate deltas.
    delta 09 adds offered groups over SMTP STARTTLS. HSTS is assessed only for chains on
    443/8443. `tests/test_primary_port.py` covers it. The data changes on the next scan;
    `scripts/reassess_all.py` corrects `service_type` from stored scans.
+   **STARTTLS part — delta 09 (`feat(scanner)`).** STARTTLS-only hosts get `group_enum`
+   over SMTP/IMAP/POP3 STARTTLS (server-preference enumeration, §2.11 "STARTTLS (delta 09)").
+   `tests/test_group_enum.py` runs it against local OpenSSL servers (direct TLS, SMTP
+   with and without STARTTLS).
 6. **Client IP is spoofable.** `_get_client_ip()` takes the leftmost
    `X-Forwarded-For` value, which the client controls, because nginx
    *appends*. The per-IP limits on `/login` and `/forgot`, and the audit IPs,
@@ -2064,7 +2083,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **688 tests** (597 at v1.12.0 + 91 added since). All pass
+Current suite: **696 tests** (597 at v1.12.0 + 99 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

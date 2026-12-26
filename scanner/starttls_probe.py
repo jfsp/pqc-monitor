@@ -83,6 +83,50 @@ def _recv_multiline(sock: socket.socket, timeout: float = 3.0,
     return buf
 
 
+def starttls_upgrade(sock: socket.socket, proto: str, timeout: float) -> Optional[str]:
+    """
+    Run the plaintext part of a STARTTLS upgrade on a connected socket:
+    greeting, then EHLO/STARTTLS (smtp), a001 STARTTLS (imap) or CAPA/STLS
+    (pop3). Returns None when the next bytes on the socket should be a TLS
+    ClientHello, else an error string. Raises socket errors to the caller.
+    Shared by probe_starttls() and group_enum (offered groups over STARTTLS).
+    """
+    greeting = _recv_multiline(sock, timeout)
+    logger.debug(f"STARTTLS {proto} greeting: {greeting[:80]!r}")
+
+    if proto == "smtp":
+        # SMTP/submission EHLO → STARTTLS (ports 25, 587, 2525)
+        sock.sendall(b"EHLO pqcmonitor.local\r\n")
+        ehlo = _recv_multiline(sock, timeout)
+        if b"STARTTLS" not in ehlo.upper():
+            return "smtp_starttls_not_offered"
+        sock.sendall(b"STARTTLS\r\n")
+        resp = _recv_line(sock, timeout)
+        if not resp.startswith(b"220"):
+            return f"smtp_starttls_rejected:{resp[:40]!r}"
+        return None
+
+    if proto == "imap":
+        # IMAP STARTTLS (tagged)
+        sock.sendall(b"a001 STARTTLS\r\n")
+        resp = _recv_multiline(sock, timeout, imap_tag=b"a001")
+        if b"OK" not in resp.upper():
+            return f"imap_starttls_rejected:{resp[:40]!r}"
+        return None
+
+    if proto == "pop3":
+        # POP3 STLS
+        sock.sendall(b"CAPA\r\n")
+        _recv_multiline(sock, timeout)
+        sock.sendall(_POP3_STARTTLS)
+        resp = _recv_line(sock, timeout)
+        if not resp.startswith(b"+OK"):
+            return f"pop3_stls_rejected:{resp[:40]!r}"
+        return None
+
+    return f"starttls_protocol_unsupported:{proto}"
+
+
 def probe_starttls(domain: str, port: int, timeout: int = 10) -> dict:
     """
     Attempt a STARTTLS upgrade on the given port, then extract the TLS
@@ -122,44 +166,12 @@ def probe_starttls(domain: str, port: int, timeout: int = 10) -> dict:
     try:
         sock.settimeout(timeout)
 
-        # ── Receive server greeting ───────────────────────────────
-        greeting = _recv_multiline(sock, timeout)
-        logger.debug(f"{domain}:{port} greeting: {greeting[:80]!r}")
-
-        if proto == "smtp":
-            # SMTP/submission EHLO → STARTTLS (ports 25, 587, 2525)
-            sock.sendall(b"EHLO pqcmonitor.local\r\n")
-            ehlo = _recv_multiline(sock, timeout)
-            if b"STARTTLS" not in ehlo.upper():
-                base["error"] = "smtp_starttls_not_offered"
-                sock.close()
-                return base
-            sock.sendall(b"STARTTLS\r\n")
-            resp = _recv_line(sock, timeout)
-            if not resp.startswith(b"220"):
-                base["error"] = f"smtp_starttls_rejected:{resp[:40]!r}"
-                sock.close()
-                return base
-
-        elif proto == "imap":
-            # IMAP STARTTLS (tagged)
-            sock.sendall(b"a001 STARTTLS\r\n")
-            resp = _recv_multiline(sock, timeout, imap_tag=b"a001")
-            if b"OK" not in resp.upper():
-                base["error"] = f"imap_starttls_rejected:{resp[:40]!r}"
-                sock.close()
-                return base
-
-        elif proto == "pop3":
-            # POP3 STLS
-            sock.sendall(b"CAPA\r\n")
-            _recv_multiline(sock, timeout)
-            sock.sendall(_POP3_STARTTLS)
-            resp = _recv_line(sock, timeout)
-            if not resp.startswith(b"+OK"):
-                base["error"] = f"pop3_stls_rejected:{resp[:40]!r}"
-                sock.close()
-                return base
+        # ── Greeting + protocol-level upgrade ─────────────────────
+        err = starttls_upgrade(sock, proto, timeout)
+        if err:
+            base["error"] = err
+            sock.close()
+            return base
 
         # ── TLS upgrade ───────────────────────────────────────────
         ctx = ssl.create_default_context()

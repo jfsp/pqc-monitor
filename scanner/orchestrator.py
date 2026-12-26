@@ -31,7 +31,7 @@ from scanner.group_enum import enumerate_groups
 from scanner.starttls_probe import probe_starttls
 from scanner.service_discovery import (
     discover_tls_services, get_tlsa_records, check_dnssec, STARTTLS_PORTS,
-    TLS_PORTS,
+    TLS_PORTS, STARTTLS_PROTOCOL,
 )
 from scanner.shodan_client import ShodanClient
 from scanner.crypto_assessor import CryptoAssessor
@@ -88,15 +88,31 @@ def select_primary_port(results: list) -> Optional[int]:
     The direct-TLS port the deeper probes (chain, cipher_enum, group_enum)
     run against: the first successful one in PRIMARY_PORT_PREFERENCE, else
     the lowest other successful direct-TLS port. None when only STARTTLS
-    services (25/587/143/...) or nothing answered: those probes speak TLS
-    from the first byte. It used to be 443 unconditionally, so mail-only
-    hosts got no chain, cipher or offered-group data (HANDOVER 8.8 #5).
+    services (25/587/143/...) or nothing answered: chain and cipher
+    enumeration speak TLS from the first byte; group_enum then runs over
+    STARTTLS (select_starttls_port). It used to be 443 unconditionally, so
+    mail-only hosts got no chain, cipher or offered-group data (HANDOVER
+    8.8 #5).
     """
     direct = {r.get("port") for r in results if _ok(r) and r.get("port") in TLS_PORTS}
     for p in PRIMARY_PORT_PREFERENCE:
         if p in direct:
             return p
     return min(direct) if direct else None
+
+
+# STARTTLS services the offered-group probe can upgrade, when a host has no
+# direct-TLS service (LDAP STARTTLS is not implemented by starttls_probe).
+STARTTLS_GROUP_PREFERENCE = (25, 587, 2525, 143, 110)
+
+
+def select_starttls_port(results: list) -> Optional[int]:
+    """First successful STARTTLS service in STARTTLS_GROUP_PREFERENCE."""
+    ok = {r.get("port") for r in results if _ok(r)}
+    for p in STARTTLS_GROUP_PREFERENCE:
+        if p in ok:
+            return p
+    return None
 
 
 def select_service_port(results: list, primary: Optional[int]) -> int:
@@ -267,8 +283,8 @@ class ScanOrchestrator:
         primary_port = select_primary_port(results)
         service_port = select_service_port(results, primary_port)
         if results and primary_port is None:
-            logger.debug(f"{domain}: no direct-TLS service; chain, cipher and "
-                         f"group enumeration skipped")
+            logger.debug(f"{domain}: no direct-TLS service; chain and cipher "
+                         f"enumeration skipped")
 
         # Extract leaf cert SANs for CDN detection
         cert_sans: list[str] = []
@@ -320,12 +336,19 @@ class ScanOrchestrator:
         # ── 4c. Offered key-exchange groups (authoritative for PQC) ─
         # Grades on what the server OFFERS, not what our client negotiates:
         # negotiation varies by client, offered support does not.
+        # STARTTLS-only hosts (MX on 25/587, ...) are enumerated over the
+        # upgraded connection, in server-preference order (few sessions).
         group_result = None
-        if primary_port is not None:
+        group_port, group_starttls = primary_port, None
+        if group_port is None:
+            group_port = select_starttls_port(results)
+            group_starttls = STARTTLS_PROTOCOL.get(group_port) if group_port else None
+        if group_port is not None:
             try:
                 group_result = enumerate_groups(
-                    domain, port=primary_port,
+                    domain, port=group_port,
                     timeout=min(self.timeout, 6),
+                    starttls=group_starttls,
                 )
                 # NOTE: PQC findings are emitted by the assessor (which knows the
                 # grading basis) — not merged here, to avoid duplicate findings.

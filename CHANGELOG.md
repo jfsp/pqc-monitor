@@ -178,6 +178,24 @@ This project uses [Semantic Versioning](https://semver.org/).
   finding or the −5 chain penalty, and the CBOM leaves `hsts` out for it.
   Score-only reassessment derives `service_type` from the scans, because older
   rows all say `web_primary`.
+- **Cipher enumeration missed whole classes of suites** (§8.8 #9 and #14).
+  - TLS 1.3: the ssl module cannot restrict TLS 1.3 suites, so only the
+    server-preferred suite was recorded. Each of the five suites is now probed
+    with a raw ClientHello (empty key_share; HelloRetryRequest naming the suite
+    = accepted). Blobs carry `tls13_enumerated`. If no probe gets an answer, the
+    old one-handshake method is used. `TLS_AES_128_CCM_8_SHA256` is rated
+    "acceptable" (64-bit tag, IANA Recommended = N).
+  - TLS 1.2 legacy suites: OpenSSL 3 cannot offer 3DES, RC4, NULL, EXPORT,
+    anonymous or SEED suites. `set_ciphers()` rejects them or the security level
+    drops them from the ClientHello, so the NULL / EXPORT / anonymous / RC4 /
+    3DES findings could never fire. These 16 suites are now probed with a raw
+    TLS 1.2 ClientHello and accepted when the ServerHello names the suite. No
+    handshake is completed.
+  - New probes: ECDHE-ECDSA CBC (4), ECDHE-ECDSA 3DES and RC4, DHE-RSA CBC (4).
+    An ECDSA-certificate server could not match any CBC probe before.
+  **Expect lower cipher scores** where these suites are accepted. The CBOM
+  marks a single TLS 1.3 suite as `server-preferred` only in old blobs, and it
+  now has IANA code points for the two EXPORT suites.
 
 ### Notes
 - No schema change (still v18; v19 reserved for TOTP). Export reads are

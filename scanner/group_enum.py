@@ -146,10 +146,12 @@ def _ext(ext_type: int, body: bytes) -> bytes:
     return struct.pack("!HH", ext_type, len(body)) + body
 
 
-def _build_client_hello(host: str, group_id) -> bytes:
+def _build_client_hello(host: str, group_id, cipher_suites=(0x1301,)) -> bytes:
     """TLS 1.3 ClientHello offering *group_id* (one id, or a list of ids in
-    preference order) and an EMPTY key_share."""
+    preference order) and an EMPTY key_share. *cipher_suites* defaults to
+    TLS_AES_128_GCM_SHA256; cipher_enum passes one suite at a time."""
     gids = [group_id] if isinstance(group_id, int) else list(group_id)
+    suites = b"".join(struct.pack("!H", c) for c in cipher_suites)
     # Extension: server_name (SNI) — omit for IP literals.
     exts = b""
     try:
@@ -186,7 +188,7 @@ def _build_client_hello(host: str, group_id) -> bytes:
         struct.pack("!H", 0x0303)               # legacy_version = TLS 1.2
         + os.urandom(32)                        # random
         + bytes([32]) + os.urandom(32)          # legacy_session_id (compat mode)
-        + struct.pack("!H", 2) + struct.pack("!H", 0x1301)  # TLS_AES_128_GCM_SHA256
+        + struct.pack("!H", len(suites)) + suites           # default TLS_AES_128_GCM_SHA256
         + bytes([1, 0])                         # compression: null
         + struct.pack("!H", len(exts)) + exts
     )

@@ -7,14 +7,20 @@ negotiated in a passive handshake.
 
 Technique
 ─────────
-Python's ssl module exposes ssl.SSLContext.set_ciphers(), which controls
-which cipher suites the client offers.  By probing with disjoint subsets
-of the IANA cipher suite list we can enumerate what the server accepts.
+TLS 1.3 (5 suites): raw ClientHello offering ONE suite, every group of
+group_enum.GROUPS and an EMPTY key_share. A server that accepts the suite
+answers with a HelloRetryRequest carrying it; otherwise a fatal alert. The
+ssl module cannot restrict TLS 1.3 suites (set_ciphers() only affects
+TLS <= 1.2), so until 2026-10 only the server-preferred suite was found.
 
-For TLS 1.3 the cipher list is short (5 suites); all are probed.
-For TLS 1.2 we iterate over categorised groups (AEAD-ECDHE, AEAD-RSA,
-CBC, RC4, NULL, EXPORT, ANON) so weak suites are discovered efficiently
-without thousands of individual probes.
+TLS 1.2, modern suites: ssl.SSLContext.set_ciphers() with one suite per
+probe and a full handshake.
+
+TLS 1.2, legacy suites (3DES, RC4, NULL, EXPORT, anonymous, SEED): raw
+ClientHello, accepted when the ServerHello names the suite. OpenSSL 3 cannot
+offer them at all (set_ciphers() rejects them, or the security level drops
+them from the ClientHello), so they were never detected before 2026-10.
+No handshake is completed and nothing beyond a ClientHello is sent.
 
 Rate: one TCP connection per probe attempt; parallelism is configurable.
 On a typical server with ~20 cipher suites this takes 5–15 seconds at
@@ -29,11 +35,15 @@ from __future__ import annotations
 
 import concurrent.futures
 import logging
+import os
 import socket
 import ssl
+import struct
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from typing import Optional
+
+from scanner.group_enum import GROUPS, _HRR_RANDOM, _build_client_hello, _ext, _recv_record
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +60,16 @@ TLS13_CIPHERS: list[tuple[str, str]] = [
     ("TLS_AES_128_CCM_SHA256",         "TLSv1.3"),
     ("TLS_AES_128_CCM_8_SHA256",       "TLSv1.3"),
 ]
+
+# TLS 1.3 suites: IANA code point, key bits, security level. CCM_8 has a
+# truncated 64-bit tag (IANA "Recommended: N"), hence only acceptable.
+TLS13_SUITES: dict[str, tuple[int, int, str]] = {
+    "TLS_AES_256_GCM_SHA384":       (0x1302, 256, "recommended"),
+    "TLS_AES_128_GCM_SHA256":       (0x1301, 128, "recommended"),
+    "TLS_CHACHA20_POLY1305_SHA256": (0x1303, 256, "recommended"),
+    "TLS_AES_128_CCM_SHA256":       (0x1304, 128, "recommended"),
+    "TLS_AES_128_CCM_8_SHA256":     (0x1305, 128, "acceptable"),
+}
 
 # TLS 1.2 cipher groups (OpenSSL cipher-string → canonical IANA name hint)
 # Each tuple: (openssl_string, category, security_level)
@@ -73,6 +93,15 @@ TLS12_CIPHER_GROUPS: list[tuple[str, str, str]] = [
     ("ECDHE-RSA-AES128-SHA256",         "ECDHE-CBC",        "deprecated"),
     ("ECDHE-RSA-AES256-SHA",            "ECDHE-CBC",        "deprecated"),
     ("ECDHE-RSA-AES128-SHA",            "ECDHE-CBC",        "deprecated"),
+    # ECDSA-certificate servers cannot negotiate any *-RSA suite above
+    ("ECDHE-ECDSA-AES256-SHA384",       "ECDHE-CBC",        "deprecated"),
+    ("ECDHE-ECDSA-AES128-SHA256",       "ECDHE-CBC",        "deprecated"),
+    ("ECDHE-ECDSA-AES256-SHA",          "ECDHE-CBC",        "deprecated"),
+    ("ECDHE-ECDSA-AES128-SHA",          "ECDHE-CBC",        "deprecated"),
+    ("DHE-RSA-AES256-SHA256",           "DHE-CBC",          "deprecated"),
+    ("DHE-RSA-AES128-SHA256",           "DHE-CBC",          "deprecated"),
+    ("DHE-RSA-AES256-SHA",              "DHE-CBC",          "deprecated"),
+    ("DHE-RSA-AES128-SHA",              "DHE-CBC",          "deprecated"),
     ("AES256-SHA256",                   "RSA-CBC",          "deprecated"),
     ("AES128-SHA256",                   "RSA-CBC",          "deprecated"),
     ("AES256-SHA",                      "RSA-CBC",          "deprecated"),
@@ -88,11 +117,13 @@ TLS12_CIPHER_GROUPS: list[tuple[str, str, str]] = [
     ("SEED-SHA",                        "RSA-CBC",          "deprecated"),
     # 3DES (broken)
     ("ECDHE-RSA-DES-CBC3-SHA",          "3DES",             "disallowed"),
+    ("ECDHE-ECDSA-DES-CBC3-SHA",        "3DES",             "disallowed"),
     ("DES-CBC3-SHA",                    "3DES",             "disallowed"),
     # RC4 (broken)
     ("RC4-SHA",                         "RC4",              "disallowed"),
     ("RC4-MD5",                         "RC4",              "disallowed"),
     ("ECDHE-RSA-RC4-SHA",               "RC4",              "disallowed"),
+    ("ECDHE-ECDSA-RC4-SHA",             "RC4",              "disallowed"),
     # NULL (plaintext)
     ("NULL-SHA256",                     "NULL",             "disallowed"),
     ("NULL-SHA",                        "NULL",             "disallowed"),
@@ -123,6 +154,14 @@ _OPENSSL_TO_IANA: dict[str, str] = {
     "ECDHE-RSA-AES128-SHA256":         "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256",
     "ECDHE-RSA-AES256-SHA":            "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
     "ECDHE-RSA-AES128-SHA":            "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+    "ECDHE-ECDSA-AES256-SHA384":       "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384",
+    "ECDHE-ECDSA-AES128-SHA256":       "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256",
+    "ECDHE-ECDSA-AES256-SHA":          "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA",
+    "ECDHE-ECDSA-AES128-SHA":          "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA",
+    "DHE-RSA-AES256-SHA256":           "TLS_DHE_RSA_WITH_AES_256_CBC_SHA256",
+    "DHE-RSA-AES128-SHA256":           "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256",
+    "DHE-RSA-AES256-SHA":              "TLS_DHE_RSA_WITH_AES_256_CBC_SHA",
+    "DHE-RSA-AES128-SHA":              "TLS_DHE_RSA_WITH_AES_128_CBC_SHA",
     "AES256-SHA256":                    "TLS_RSA_WITH_AES_256_CBC_SHA256",
     "AES128-SHA256":                    "TLS_RSA_WITH_AES_128_CBC_SHA256",
     "AES256-SHA":                       "TLS_RSA_WITH_AES_256_CBC_SHA",
@@ -136,12 +175,40 @@ _OPENSSL_TO_IANA: dict[str, str] = {
     "SEED-SHA":                         "TLS_RSA_WITH_SEED_CBC_SHA",
     "DES-CBC3-SHA":                     "TLS_RSA_WITH_3DES_EDE_CBC_SHA",
     "ECDHE-RSA-DES-CBC3-SHA":          "TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA",
+    "ECDHE-ECDSA-DES-CBC3-SHA":        "TLS_ECDHE_ECDSA_WITH_3DES_EDE_CBC_SHA",
     "RC4-SHA":                          "TLS_RSA_WITH_RC4_128_SHA",
     "RC4-MD5":                          "TLS_RSA_WITH_RC4_128_MD5",
     "ECDHE-RSA-RC4-SHA":               "TLS_ECDHE_RSA_WITH_RC4_128_SHA",
+    "ECDHE-ECDSA-RC4-SHA":             "TLS_ECDHE_ECDSA_WITH_RC4_128_SHA",
     "NULL-SHA256":                      "TLS_RSA_WITH_NULL_SHA256",
     "NULL-SHA":                         "TLS_RSA_WITH_NULL_SHA",
     "NULL-MD5":                         "TLS_RSA_WITH_NULL_MD5",
+    "EXP-RC4-MD5":                      "TLS_RSA_EXPORT_WITH_RC4_40_MD5",
+    "EXP-DES-CBC-SHA":                  "TLS_RSA_EXPORT_WITH_DES40_CBC_SHA",
+    "ADH-AES256-GCM-SHA384":           "TLS_DH_anon_WITH_AES_256_GCM_SHA384",
+    "ADH-AES128-GCM-SHA256":           "TLS_DH_anon_WITH_AES_128_GCM_SHA256",
+    "AECDH-AES256-SHA":                "TLS_ECDH_anon_WITH_AES_256_CBC_SHA",
+}
+
+# Legacy TLS 1.2 suites probed with a raw ClientHello (OpenSSL 3 cannot
+# offer them): OpenSSL name → (IANA code point, key bits).
+_RAW_TLS12: dict[str, tuple[int, int]] = {
+    "SEED-SHA":                  (0x0096, 128),
+    "ECDHE-RSA-DES-CBC3-SHA":    (0xC012, 112),
+    "ECDHE-ECDSA-DES-CBC3-SHA":  (0xC008, 112),
+    "DES-CBC3-SHA":              (0x000A, 112),
+    "RC4-SHA":                   (0x0005, 128),
+    "RC4-MD5":                   (0x0004, 128),
+    "ECDHE-RSA-RC4-SHA":         (0xC011, 128),
+    "ECDHE-ECDSA-RC4-SHA":       (0xC007, 128),
+    "NULL-SHA256":               (0x003B, 0),
+    "NULL-SHA":                  (0x0002, 0),
+    "NULL-MD5":                  (0x0001, 0),
+    "EXP-RC4-MD5":               (0x0003, 40),
+    "EXP-DES-CBC-SHA":           (0x0008, 40),
+    "ADH-AES256-GCM-SHA384":     (0x00A7, 256),
+    "ADH-AES128-GCM-SHA256":     (0x00A6, 128),
+    "AECDH-AES256-SHA":          (0xC019, 256),
 }
 
 
@@ -171,6 +238,9 @@ class CipherEnumResult:
     supported_ciphers: list = field(default_factory=list)   # list of CipherResult dicts
     tls13_supported: bool = False
     tls12_supported: bool = False
+    tls13_enumerated: bool = False   # every TLS 1.3 suite probed (raw ClientHello);
+                                     # False: server-preferred suite only (pre-2026-10
+                                     # blobs, or the ssl-module fallback)
     key_group: str = ""          # negotiated TLS 1.3 key-exchange group (e.g. X25519MLKEM768)
 
     # Counts by security level
@@ -189,6 +259,109 @@ class CipherEnumResult:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+# ── Raw ClientHello probes ───────────────────────────────────────────────────
+
+_TLS12_GROUPS = (0x001D, 0x0017, 0x0018, 0x0019)        # x25519, P-256/384/521
+_TLS12_SIGALGS = (0x0403, 0x0503, 0x0603, 0x0804, 0x0805, 0x0806,
+                  0x0401, 0x0501, 0x0601, 0x0203, 0x0201)  # incl. SHA-1 for old servers
+
+
+def _tls12_client_hello(host: str, suite_id: int) -> bytes:
+    """TLS 1.2 ClientHello offering exactly one cipher suite."""
+    exts = b""
+    try:
+        socket.inet_aton(host)
+    except OSError:
+        hb = host.encode("idna")
+        sni = struct.pack("!BH", 0, len(hb)) + hb
+        exts += _ext(0x0000, struct.pack("!H", len(sni)) + sni)
+    gl = b"".join(struct.pack("!H", g) for g in _TLS12_GROUPS)
+    exts += _ext(0x000A, struct.pack("!H", len(gl)) + gl)           # supported_groups
+    exts += _ext(0x000B, bytes([1, 0]))                               # ec_point_formats
+    sa = b"".join(struct.pack("!H", a) for a in _TLS12_SIGALGS)
+    exts += _ext(0x000D, struct.pack("!H", len(sa)) + sa)           # signature_algorithms
+    exts += _ext(0x0017, b"")                                         # extended_master_secret
+    exts += _ext(0xFF01, bytes([0]))                                  # renegotiation_info
+    body = (struct.pack("!H", 0x0303) + os.urandom(32) + bytes([0])
+            + struct.pack("!HH", 2, suite_id) + bytes([1, 0])
+            + struct.pack("!H", len(exts)) + exts)
+    hs = bytes([1]) + struct.pack("!I", len(body))[1:] + body
+    return b"\x16\x03\x01" + struct.pack("!H", len(hs)) + hs
+
+
+def _server_hello(payload: bytes) -> Optional[dict]:
+    """Fields of a ServerHello / HelloRetryRequest handshake message:
+    {version, cipher, hrr, selected_version}. None if not a ServerHello."""
+    if len(payload) < 4 or payload[0] != 2:
+        return None
+    body = payload[4:4 + int.from_bytes(payload[1:4], "big")]
+    if len(body) < 38:
+        return None
+    p = 34
+    sid = body[p]
+    p += 1 + sid
+    if p + 3 > len(body):
+        return None
+    out = {"version": struct.unpack("!H", body[:2])[0],
+           "cipher": struct.unpack("!H", body[p:p + 2])[0],
+           "hrr": body[2:34] == _HRR_RANDOM, "selected_version": None}
+    p += 3                                            # cipher + compression
+    if p + 2 <= len(body):
+        end = min(p + 2 + struct.unpack("!H", body[p:p + 2])[0], len(body))
+        p += 2
+        while p + 4 <= end:
+            etype, elen = struct.unpack("!HH", body[p:p + 4])
+            if etype == 0x002B and elen >= 2:         # supported_versions
+                out["selected_version"] = struct.unpack("!H", body[p + 4:p + 6])[0]
+            p += 4 + elen
+    return out
+
+
+def _raw_probe(domain: str, port: int, suite_id: int, tls13: bool,
+               timeout: float) -> str:
+    """Offer one suite with a raw ClientHello.
+    Returns 'accepted' | 'rejected' | 'inconclusive'."""
+    hello = (_build_client_hello(domain, list(GROUPS.values()), cipher_suites=(suite_id,))
+             if tls13 else _tls12_client_hello(domain, suite_id))
+    try:
+        with socket.create_connection((domain, port), timeout=timeout) as s:
+            s.settimeout(timeout)
+            s.sendall(hello)
+            ctype, payload = _recv_record(s)
+    except (socket.timeout, ConnectionError, OSError, ValueError) as e:
+        logger.debug("raw probe %s:%d 0x%04x: %s", domain, port, suite_id, e)
+        return "inconclusive"
+    if ctype == 0x15:                                 # alert: suite not accepted
+        return "rejected"
+    sh = _server_hello(payload) if ctype == 0x16 else None
+    if sh is None:
+        return "inconclusive"
+    if tls13:
+        ok = sh["selected_version"] == 0x0304 and sh["cipher"] == suite_id
+    else:
+        ok = sh["version"] == 0x0303 and sh["selected_version"] is None \
+            and sh["cipher"] == suite_id
+    return "accepted" if ok else "rejected"
+
+
+def _probe_tls13_raw(domain: str, port: int, timeout: float,
+                     executor) -> tuple[list[CipherResult], bool]:
+    """Every accepted TLS 1.3 suite. Returns (results, conclusive): not
+    conclusive when no probe got an answer (then use _probe_tls13)."""
+    futures = {name: executor.submit(_raw_probe, domain, port, sid, True, timeout)
+               for name, (sid, _bits, _lvl) in TLS13_SUITES.items()}
+    verdicts = {name: f.result() for name, f in futures.items()}
+    results = []
+    for name, _ver in TLS13_CIPHERS:                  # stable order
+        if verdicts.get(name) == "accepted":
+            _sid, bits, level = TLS13_SUITES[name]
+            results.append(CipherResult(openssl_name=name, iana_name=name,
+                                        tls_version="TLSv1.3", bits=bits,
+                                        category="TLS1.3-AEAD", security_level=level))
+    conclusive = any(v != "inconclusive" for v in verdicts.values())
+    return results, conclusive
 
 
 # ── Probing helpers ──────────────────────────────────────────────────────────
@@ -225,7 +398,9 @@ def _probe_cipher(domain: str, port: int, openssl_cipher: str,
 
 
 def _probe_tls13(domain: str, port: int, timeout: float) -> list[CipherResult]:
-    """Enumerate supported TLS 1.3 cipher suites."""
+    """Server-preferred TLS 1.3 suite via the ssl module (one handshake).
+    Fallback only, when no raw TLS 1.3 probe got an answer: set_ciphers()
+    cannot restrict TLS 1.3 suites, so this finds just one."""
     results = []
     try:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -304,9 +479,17 @@ def enumerate_ciphers(domain: str, port: int = 443, timeout: float = 6.0,
 
     result.success = True
     accepted: list[CipherResult] = []
+    ex = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers)
 
     # ── TLS 1.3 ──────────────────────────────────────────────────────────────
-    tls13_results = _probe_tls13(domain, port, timeout)
+    try:
+        tls13_results, conclusive = _probe_tls13_raw(domain, port, timeout, ex)
+    except Exception as e:
+        logger.debug(f"raw TLS 1.3 enumeration {domain}:{port}: {e}")
+        tls13_results, conclusive = [], False
+    result.tls13_enumerated = conclusive
+    if not tls13_results and not conclusive:
+        tls13_results = _probe_tls13(domain, port, timeout)
     if tls13_results:
         result.tls13_supported = True
         accepted.extend(tls13_results)
@@ -323,6 +506,17 @@ def enumerate_ciphers(domain: str, port: int = 443, timeout: float = 6.0,
 
     def _probe_one(args):
         openssl_name, category, level = args
+        raw = _RAW_TLS12.get(openssl_name)
+        if raw:
+            sid, bits = raw
+            if _raw_probe(domain, port, sid, False, timeout) != "accepted":
+                return None
+            return CipherResult(
+                openssl_name=openssl_name,
+                iana_name=_OPENSSL_TO_IANA.get(openssl_name, openssl_name),
+                tls_version="TLSv1.2", bits=bits,
+                category=category, security_level=level,
+            )
         hit = _probe_cipher(domain, port, openssl_name,
                              tls12_min, tls12_max, timeout)
         if hit:
@@ -339,7 +533,7 @@ def enumerate_ciphers(domain: str, port: int = 443, timeout: float = 6.0,
                 )
         return None
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
+    with ex:
         futures = [ex.submit(_probe_one, g) for g in TLS12_CIPHER_GROUPS]
         for future in concurrent.futures.as_completed(futures):
             r = future.result()

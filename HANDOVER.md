@@ -858,11 +858,15 @@ also fixes the region and country filters for non-admins, which did nothing
 before.
 
 **Known limits** (from the scanner, not the exporter):
-- chain-of-trust certificates appear only once §8.8 item 4 is fixed and
-  domains are rescanned;
-- TLS 1.3 suites are the server-preferred suite only (§8.8 item 9);
-- offered groups and full cipher lists exist only for port 443 (§8.8 item 5);
-  STARTTLS ports carry the negotiated suite only;
+- chain-of-trust certificates appear for domains scanned after delta 07
+  (§8.8 item 4);
+- TLS 1.3 suites in `cipher_enum` blobs written before delta 10 are the
+  server-preferred suite only (`cipher-suites-source = server-preferred`); newer
+  blobs carry `tls13_enumerated: true` and every accepted suite (§8.8 item 9);
+- offered groups and full cipher lists exist for one port per domain: the
+  primary direct-TLS port since delta 08 (443 before), or offered groups over
+  STARTTLS for mail-only hosts since delta 09 (§8.8 item 5). Other ports carry
+  the negotiated suite only;
 - EC curves are inferred from the key size (P-256/384/521) because the
   scanner stores no curve name. The property
   `curve-inferred-from-key-size` marks this case. CT certificates carry the
@@ -1097,7 +1101,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW)
-├── tests/                  # 696 tests (597 at v1.12.0 + 99 since);
+├── tests/                  # 705 tests (597 at v1.12.0 + 108 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -1620,6 +1624,11 @@ by the CBOM delivery. The plan is to fix them as separate deltas.
    server-preferred suite, because the ssl module cannot restrict TLS 1.3
    suites. A raw ClientHello (as in `group_enum`) would fix it. The TLS 1.2
    probe list also lacks the ECDHE-ECDSA CBC suites.
+   **Fixed — delta 10 (`fix(scanner)`).** Raw TLS 1.3 ClientHello per suite
+   (`_probe_tls13_raw`, reusing `group_enum._build_client_hello`) and raw TLS 1.2 probes
+   for the legacy suites (#14). `tests/test_cipher_enum_raw.py` runs real OpenSSL servers
+   (default suites; NULL and anonymous at SECLEVEL 0; `openssl s_server` with CCM-only
+   TLS 1.3) and a fake server for 3DES and RC4.
 10. **`community` CLI subcommands open the wrong DB.** They read
     `ctx.obj.get("db_path")`, but `ctx.obj` is `{"config": …}`, so they always
     open the relative `data/pqc_monitor.db`.
@@ -1645,6 +1654,15 @@ by the CBOM delivery. The plan is to fix them as separate deltas.
    P-384 or Ed25519 certificate was scored as weaker than RSA-2048.
    **Fixed — delta 07.** `chain_validator.security_strength()` (SP 800-57) is used
    instead; old blobs are handled by `weakest_strength()`.
+14. **Legacy TLS 1.2 suites were never offered** (found while fixing #9). Verified on
+   OpenSSL 3.0.13: `set_ciphers()` rejects 3DES, RC4, SEED and EXPORT strings, and the
+   default security level silently drops NULL and anonymous suites from the ClientHello.
+   Production (3.5.6) should behave the same: weak suites have been compiled out by
+   default since OpenSSL 1.1.0, and NULL/anonymous suites are dropped at security level
+   1 and above. All 14 "disallowed" probes therefore failed locally, so
+   `has_null_cipher`, `has_export_cipher`, `has_anon_cipher`, `has_rc4`, `has_3des` and
+   `disallowed_count` were always false/0.
+   **Fixed — delta 10.** Those suites are probed with a raw ClientHello (`_RAW_TLS12`).
 
 ---
 
@@ -2083,7 +2101,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **696 tests** (597 at v1.12.0 + 99 added since). All pass
+Current suite: **705 tests** (597 at v1.12.0 + 108 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

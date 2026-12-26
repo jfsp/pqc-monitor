@@ -241,6 +241,8 @@ _NISTQ_BY_KEY = {128: 1, 192: 3, 256: 5}
 # tlslite-ng; RFC 8446 for the TLS 1.3 CCM suites, RFC 4162 for SEED).
 _SUITE_IDS = {
     "TLS_RSA_WITH_NULL_MD5": 0x0001, "TLS_RSA_WITH_NULL_SHA": 0x0002,
+    "TLS_RSA_EXPORT_WITH_RC4_40_MD5": 0x0003,
+    "TLS_RSA_EXPORT_WITH_DES40_CBC_SHA": 0x0008,
     "TLS_RSA_WITH_RC4_128_MD5": 0x0004, "TLS_RSA_WITH_RC4_128_SHA": 0x0005,
     "TLS_RSA_WITH_3DES_EDE_CBC_SHA": 0x000A,
     "TLS_DHE_RSA_WITH_3DES_EDE_CBC_SHA": 0x0016,
@@ -766,7 +768,9 @@ def parse_suite(name: str) -> Optional[dict]:
     parts = left.split("_")
     kx = parts[0]
     auth = parts[1] if len(parts) > 1 else ("RSA" if kx == "RSA" else None)
-    if auth in ("ANON", "EXPORT", "EXPORT1024"):
+    if auth in ("EXPORT", "EXPORT1024") and kx == "RSA":
+        auth = "RSA"                           # TLS_RSA_EXPORT_*: RSA-authenticated
+    elif auth in ("ANON", "EXPORT", "EXPORT1024"):
         auth = None
     tokens = right.split("_")
     if tokens[-1] in ("SHA", "SHA256", "SHA384", "MD5"):
@@ -930,11 +934,12 @@ def _endpoints(host: str, scan_info: Optional[dict], extra: dict) -> list:
                              "source": "negotiated"}
         elif ver and neg_suite and neg_suite not in versions[ver]["suites"]:
             versions[ver]["suites"].append(neg_suite)
-        # cipher_enum cannot restrict TLS 1.3 suites through the ssl module and
-        # records only the suite the server prefers; say so instead of
-        # implying a full enumeration.
+        # cipher_enum blobs written before 2026-10 (no tls13_enumerated flag)
+        # hold only the suite the server prefers; say so instead of implying a
+        # full enumeration.
         v13 = versions.get("1.3")
-        if v13 and v13["source"] == "enumerated" and len(v13["suites"]) <= 1:
+        if v13 and v13["source"] == "enumerated" and not enum.get("tls13_enumerated") \
+                and len(v13["suites"]) <= 1:
             v13["source"] = "server-preferred"
         groups = None
         if genum.get("success") and _port_of(genum) == port:

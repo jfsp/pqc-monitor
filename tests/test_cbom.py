@@ -373,6 +373,10 @@ class TestRegistry(unittest.TestCase):
                          {"suites": ["TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"],
                           "source": "negotiated"})
         self.assertTrue(eps[1]["starttls"])
+        # blobs since delta 10 enumerate every TLS 1.3 suite: one is one
+        extra["cipher_enum"]["tls13_enumerated"] = True
+        v = C._endpoints("h.example", scans, extra)[0]["versions"]
+        self.assertEqual(v["1.3"]["source"], "enumerated")
 
     def test_bad_spec_rejected(self):
         with self.assertRaises(ValueError):

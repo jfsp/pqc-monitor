@@ -119,12 +119,67 @@ def current_user() -> Optional[User]:
     return user
 
 
+# ── Client IP (rate limiting, audit log) ─────────────────────────────────────
+# The client controls X-Forwarded-For: nginx's $proxy_add_x_forwarded_for
+# APPENDS to whatever the client sent, so its leftmost element is forgeable.
+# A forwarding header is therefore honoured only when the direct peer is a
+# trusted proxy, and only the configured header (app.config CLIENT_IP_HEADER):
+#   X-Real-IP         (default) nginx sets it to $remote_addr. Behind the
+#                     Cloudflare Tunnel, $remote_addr is the tunnel (::1)
+#                     unless nginx has real_ip configured for CF-Connecting-IP.
+#   CF-Connecting-IP  set by Cloudflare's edge; use when every request arrives
+#                     through Cloudflare (production: cloudflared → nginx).
+#   X-Forwarded-For   the RIGHTMOST element (the one the proxy appended).
+# Configure with dashboard.client_ip_header / dashboard.trusted_proxies in
+# config.yaml or PQC_CLIENT_IP_HEADER / PQC_TRUSTED_PROXIES.
+
+DEFAULT_CLIENT_IP_HEADER = "X-Real-IP"
+DEFAULT_TRUSTED_PROXIES = ("127.0.0.1/32", "::1/128")
+
+
+def parse_trusted_proxies(value) -> list:
+    """CIDR list (list or comma/space separated string) → ip_network objects.
+    Invalid entries are logged and skipped."""
+    import ipaddress
+    if value is None or value == "":
+        value = DEFAULT_TRUSTED_PROXIES
+    if isinstance(value, str):
+        value = [v for v in value.replace(",", " ").split() if v]
+    nets = []
+    for v in value:
+        try:
+            nets.append(ipaddress.ip_network(str(v).strip(), strict=False))
+        except ValueError:
+            logger.warning("Ignoring invalid trusted proxy %r", v)
+    return nets
+
+
+def _ip(value: str):
+    import ipaddress
+    try:
+        return ipaddress.ip_address((value or "").strip().strip("[]"))
+    except ValueError:
+        return None
+
+
 def _get_client_ip() -> str:
-    """Best-effort client IP, respecting X-Forwarded-For from a trusted proxy."""
-    xff = request.headers.get("X-Forwarded-For", "")
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.remote_addr or ""
+    """Client IP for rate limiting and audit: the configured forwarding header
+    when the direct peer is a trusted proxy, else the peer address."""
+    remote = request.remote_addr or ""
+    cfg = current_app.config
+    header = cfg.get("CLIENT_IP_HEADER", DEFAULT_CLIENT_IP_HEADER)
+    nets = cfg.get("TRUSTED_PROXIES")
+    if nets is None:
+        nets = parse_trusted_proxies(None)
+    peer = _ip(remote)
+    if header and peer is not None and any(peer in n for n in nets):
+        raw = request.headers.get(header, "")
+        if header.lower() == "x-forwarded-for":
+            raw = raw.split(",")[-1] if raw else ""
+        candidate = _ip(raw)
+        if candidate is not None:
+            return str(candidate)
+    return remote
 
 
 def _audit(action: str, resource: str = "", detail: str = ""):

@@ -73,6 +73,16 @@ def load_config(config_path: str = None) -> dict:
         # Set https_enabled: true in config.yaml only when TLS is terminated
         # by a reverse proxy. Must be false when running over plain HTTP.
         "https_enabled": raw.get("dashboard", {}).get("https_enabled", False),
+        # Client IP for rate limiting / audit (auth/middleware.py): forwarding
+        # header honoured only from trusted proxies. Behind the Cloudflare
+        # Tunnel use CF-Connecting-IP (or configure nginx real_ip).
+        "client_ip_header": os.environ.get(
+            "PQC_CLIENT_IP_HEADER",
+            raw.get("dashboard", {}).get("client_ip_header", "X-Real-IP")),
+        "trusted_proxies": os.environ.get(
+            "PQC_TRUSTED_PROXIES",
+            raw.get("dashboard", {}).get("trusted_proxies",
+                                         ["127.0.0.1/32", "::1/128"])),
         # DNS enumeration options
         "dnsdumpster_api_key": os.environ.get(
             "PQC_DNSDUMPSTER_KEY",

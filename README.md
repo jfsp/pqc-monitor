@@ -382,6 +382,8 @@ Key settings:
 | `ssllabs.enabled` / `ssllabs.email` | — | Qualys SSL Labs API v4 (registered email) |
 | `ssllabs.sweep_concurrency` | `6` | Max parallel SSL Labs assessments in the sweep (also capped by the account limit SSL Labs reports) |
 | `ssllabs.sweep_max_age_days` | `6` | Hosts with an SSL Labs result newer than this are skipped |
+| `dashboard.client_ip_header` | `X-Real-IP` | Header carrying the client IP (rate limits, audit log), honoured only from `trusted_proxies`. Behind Cloudflare / cloudflared use `CF-Connecting-IP` |
+| `dashboard.trusted_proxies` | `127.0.0.1/32, ::1/128` | Peers allowed to set that header |
 
 Environment variables override config file values:
 
@@ -392,6 +394,8 @@ Environment variables override config file values:
 | `ANTHROPIC_API_KEY` | `ai.anthropic_api_key` |
 | `PQC_MAIL_PASSWORD` | `mail.relay_password` (preferred; never commit to yaml) |
 | `PQC_SSLLABS_EMAIL` | `ssllabs.email` |
+| `PQC_CLIENT_IP_HEADER` | `dashboard.client_ip_header` |
+| `PQC_TRUSTED_PROXIES` | `dashboard.trusted_proxies` (comma-separated CIDRs) |
 
 ---
 
@@ -628,7 +632,7 @@ sudo -u pqcmonitor /opt/pqc-monitor/.venv/bin/python3 \
     -m unittest discover -s /opt/pqc-monitor/tests -p 'test_*.py'
 ```
 
-644 tests covering: scoring engine, database layer, guidelines JSON, scanner
+665 tests covering: scoring engine, database layer, guidelines JSON, scanner
 modules, CDN detection, certificate chain validation, cipher enumeration,
 STARTTLS/MX handling, SSL Labs client and sweep, scheduler, DNS status of
 no-TLS domains, trends, CT monitor, roadmap generator, CBOM export,

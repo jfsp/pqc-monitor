@@ -86,6 +86,16 @@ def create_app(config: dict = None) -> Flask:
         )
     app.secret_key = secret
 
+    # ── Client IP source (rate limits, audit) ─────────────────────────────────
+    from auth.middleware import (parse_trusted_proxies, DEFAULT_CLIENT_IP_HEADER)
+    app.config["CLIENT_IP_HEADER"] = (cfg.get("client_ip_header")
+                                      or os.environ.get("PQC_CLIENT_IP_HEADER")
+                                      or DEFAULT_CLIENT_IP_HEADER)
+    app.config["TRUSTED_PROXIES"] = parse_trusted_proxies(
+        cfg.get("trusted_proxies") or os.environ.get("PQC_TRUSTED_PROXIES"))
+    logger.info("Client IP: %s from %s", app.config["CLIENT_IP_HEADER"],
+                ", ".join(str(n) for n in app.config["TRUSTED_PROXIES"]) or "no proxy")
+
     # ── Session security ──────────────────────────────────────────────────────
     # cookie_secure must be False when running over plain HTTP.
     # Set https_enabled: true in config.yaml (or pass cookie_secure: true)

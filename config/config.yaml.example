@@ -30,6 +30,16 @@ dashboard:
   # over plain HTTP so the app is reachable during initial setup.
   # Running in production without TLS is not recommended.
   https_enabled: false
+  # Client IP used for login / password-reset rate limits and the audit log.
+  # A forwarding header is trusted ONLY when the request comes from one of
+  # trusted_proxies (nginx on localhost by default).
+  #   X-Real-IP        (default) nginx: proxy_set_header X-Real-IP $remote_addr
+  #   CF-Connecting-IP behind Cloudflare / cloudflared (nginx then sees ::1 as
+  #                    the client unless real_ip is configured, so X-Real-IP
+  #                    would put every client in one rate-limit bucket)
+  # Env overrides: PQC_CLIENT_IP_HEADER, PQC_TRUSTED_PROXIES ("cidr,cidr").
+  client_ip_header: "X-Real-IP"
+  trusted_proxies: ["127.0.0.1/32", "::1/128"]
 
 scheduler:
   default_interval_days: 90   # every ~3 months

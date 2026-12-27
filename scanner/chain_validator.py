@@ -444,16 +444,8 @@ def _fetch_http_security_headers(domain: str, port: int = 443,
     """
     result = {"has_hsts": False, "hsts_max_age": 0, "has_expect_ct": False}
     try:
-        import http.client, ssl as _ssl
-        ctx = _ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = _ssl.CERT_NONE
-        conn = http.client.HTTPSConnection(domain, port=port, timeout=timeout,
-                                           context=ctx)
-        conn.request("HEAD", "/", headers={"Host": domain,
-                                            "User-Agent": "PQCMonitor/1.0"})
-        resp = conn.getresponse()
-        headers = {k.lower(): v for k, v in resp.getheaders()}
+        from scanner.net import https_head      # bounded in time
+        headers = https_head(domain, port, timeout, "PQCMonitor/1.0")
 
         hsts = headers.get("strict-transport-security", "")
         if hsts:
@@ -467,7 +459,6 @@ def _fetch_http_security_headers(domain: str, port: int = 443,
                         pass
 
         result["has_expect_ct"] = "expect-ct" in headers
-        conn.close()
     except Exception as e:
         logger.debug(f"HTTP header fetch {domain}:{port}: {e}")
     return result

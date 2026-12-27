@@ -282,25 +282,11 @@ def _ptr_lookup(ip: str) -> Optional[str]:
 
 def _fetch_http_headers(domain: str, port: int = 443,
                          timeout: int = 8) -> dict[str, str]:
-    """HEAD request to collect HTTP response headers (lowercase keys)."""
-    import http.client, ssl as _ssl
-    try:
-        ctx = _ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = _ssl.CERT_NONE
-        conn = http.client.HTTPSConnection(domain, port=port,
-                                            timeout=timeout, context=ctx)
-        conn.request("HEAD", "/", headers={
-            "Host": domain,
-            "User-Agent": "PQCMonitor/1.0 (non-intrusive security research)"
-        })
-        resp = conn.getresponse()
-        headers = {k.lower(): v for k, v in resp.getheaders()}
-        conn.close()
-        return headers
-    except Exception as e:
-        logger.debug(f"_fetch_http_headers {domain}:{port}: {e}")
-        return {}
+    """HEAD request to collect HTTP response headers (lowercase keys);
+    {} on failure. Bounded in time by scanner.net.https_head."""
+    from scanner.net import https_head
+    return https_head(domain, port, timeout,
+                      "PQCMonitor/1.0 (non-intrusive security research)")
 
 
 def _ip_in_cdn_cidr(ip: str, profile: CDNProfile) -> bool:

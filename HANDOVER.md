@@ -1766,6 +1766,16 @@ scoping and file name.
 - Fixed in delta 24: `get_latest_assessments()` had lost the delta 12
   de-duplication again (`test_low_fixes…test_one_row_per_domain`).
 
+**Follow-up 2026-12-27 (deltas 14, 24–28).**
+- 14: `test_group_enum…test_smtp_starttls` assumed OpenSSL offers no ML-KEM group;
+  3.5 does. Compares with the direct-TLS result instead.
+- 24: `get_latest_assessments()` one row per domain again; `get_latest_domain_extra()`
+  one index seek per type (both delta 12 fixes had been lost).
+- 25: S2.6 covered STARTTLS only. `group_enum._recv_record()` (also used by
+  `cipher_enum`) and the HEAD request in `chain_validator` / `cdn_detector` now
+  have an overall deadline: `scanner/net.py` (`recv_exact`, `https_head`).
+  Tests: `tests/test_scanner_deadlines.py`.
+
 Rules for new code:
 - Every value inside an `innerHTML` template goes through `esc()`, wherever it
   comes from. A test fails on raw `${obj.field}` after a tag or quote; numeric

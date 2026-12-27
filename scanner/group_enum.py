@@ -56,9 +56,12 @@ import logging
 import os
 import socket
 import struct
+import time
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from typing import Optional
+
+from scanner.net import recv_exact
 
 logger = logging.getLogger(__name__)
 
@@ -198,23 +201,25 @@ def _build_client_hello(host: str, group_id, cipher_suites=(0x1301,)) -> bytes:
 
 # ── Response parsing ─────────────────────────────────────────────────────────
 
-def _recv_record(sock: socket.socket) -> tuple[int, bytes]:
-    """Read one TLS record. Returns (content_type, payload). Raises on EOF."""
-    hdr = _recv_exact(sock, 5)
-    ctype, _ver, length = hdr[0], hdr[1:3], struct.unpack("!H", hdr[3:5])[0]
-    if length > 65535:
+# RFC 8446 section 5.1/5.2: a TLSPlaintext fragment is at most 2^14 bytes,
+# a TLSCiphertext at most 2^14 + 256. Anything longer is not TLS.
+_MAX_RECORD = 2 ** 14 + 256
+
+
+def _recv_record(sock: socket.socket,
+                 timeout: Optional[float] = None) -> tuple[int, bytes]:
+    """Read one TLS record. Returns (content_type, payload). Raises on EOF,
+    on a record over _MAX_RECORD, and when the whole record has not arrived
+    within *timeout* (default: the socket's timeout). The timeout used to
+    apply per recv, so a server dripping a 64 KB record held the probe for
+    hours."""
+    t = timeout if timeout is not None else (sock.gettimeout() or 10.0)
+    deadline = time.monotonic() + t
+    hdr = recv_exact(sock, 5, deadline)
+    ctype, length = hdr[0], struct.unpack("!H", hdr[3:5])[0]
+    if length > _MAX_RECORD:
         raise ValueError("oversized TLS record")
-    return ctype, _recv_exact(sock, length)
-
-
-def _recv_exact(sock: socket.socket, n: int) -> bytes:
-    buf = b""
-    while len(buf) < n:
-        chunk = sock.recv(n - len(buf))
-        if not chunk:
-            raise ConnectionError("peer closed connection")
-        buf += chunk
-    return buf
+    return ctype, recv_exact(sock, length, deadline)
 
 
 def _selected_group_from_server_hello(payload: bytes) -> Optional[int]:

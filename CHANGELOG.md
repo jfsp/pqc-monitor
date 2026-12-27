@@ -70,6 +70,10 @@ This project uses [Semantic Versioning](https://semver.org/).
   published on localhost only. `flask-cors` is no longer needed. New
   `.dockerignore` keeps secrets and databases out of the image.
 - User e-mail addresses are no longer written to the service log.
+- Group and cipher enumeration (raw TLS records) and the HTTP HEAD request for
+  HSTS and CDN detection are bounded in total time, not per read. A scanned server
+  sending one byte at a time held a scan thread, and the scheduler's scan lock,
+  for hours. TLS records over 2^14 + 256 bytes (RFC 8446 §5.2) are refused.
 
 ### Fixed
 - **Domains in several organisations were counted once per organisation again.**

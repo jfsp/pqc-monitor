@@ -34,6 +34,18 @@ from scanner.group_enum import (GROUPS, enumerate_groups, _build_client_hello,
 from scanner.starttls_probe import probe_starttls
 
 
+
+def setUpModule():
+    # Local test servers listen on 127.0.0.1, which scanner connections
+    # refuse unless private addresses are allowed (scanner/net.py).
+    from scanner import net
+    net.set_allow_private(True)
+
+
+def tearDownModule():
+    from scanner import net
+    net.set_allow_private(False)
+
 def _server_ctx(tmp):
     now = datetime.datetime.now(datetime.timezone.utc)
     k = ec.generate_private_key(ec.SECP256R1())

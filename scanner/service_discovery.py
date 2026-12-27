@@ -10,12 +10,13 @@ Copyright (C) 2024 PQC-Monitor Contributors
 AI-assisted development: portions generated with Claude (Anthropic)
 """
 
-import ipaddress
 import socket
 import logging
 import concurrent.futures
 from dataclasses import dataclass, asdict
 from typing import Optional
+
+from scanner import net
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +80,7 @@ class ServiceInfo:
 def _tcp_connect(host: str, port: int, timeout: float = 5.0) -> tuple[bool, Optional[str]]:
     """Attempt a TCP connection. Returns (open, error_string)."""
     try:
-        with socket.create_connection((host, port), timeout=timeout):
+        with net.create_connection((host, port), timeout=timeout):
             return True, None
     except ConnectionRefusedError:
         return False, "refused"
@@ -107,13 +108,8 @@ def non_public_addresses(host: str) -> list[str]:
         infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except (OSError, UnicodeError):
         return []
-    out = set()
-    for info in infos:
-        addr = ipaddress.ip_address(info[4][0].split("%")[0])
-        addr = getattr(addr, "ipv4_mapped", None) or addr
-        if not addr.is_global or addr.is_multicast:
-            out.add(str(addr))
-    return sorted(out)
+    return sorted({info[4][0].split("%")[0] for info in infos
+                   if not net.is_public(info[4][0])})
 
 
 def discover_tls_services(

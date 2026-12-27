@@ -43,6 +43,7 @@ from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from typing import Optional
 
+from scanner import net
 from scanner.group_enum import GROUPS, _HRR_RANDOM, _build_client_hello, _ext, _recv_record
 
 logger = logging.getLogger(__name__)
@@ -326,7 +327,7 @@ def _raw_probe(domain: str, port: int, suite_id: int, tls13: bool,
     hello = (_build_client_hello(domain, list(GROUPS.values()), cipher_suites=(suite_id,))
              if tls13 else _tls12_client_hello(domain, suite_id))
     try:
-        with socket.create_connection((domain, port), timeout=timeout) as s:
+        with net.create_connection((domain, port), timeout=timeout) as s:
             s.settimeout(timeout)
             s.sendall(hello)
             ctype, payload = _recv_record(s)
@@ -385,7 +386,7 @@ def _probe_cipher(domain: str, port: int, openssl_cipher: str,
         except ssl.SSLError:
             return None  # cipher string not recognised by this OpenSSL build
 
-        with socket.create_connection((domain, port), timeout=timeout) as sock:
+        with net.create_connection((domain, port), timeout=timeout) as sock:
             with ctx.wrap_socket(sock, server_hostname=domain) as tls_sock:
                 cipher_tuple = tls_sock.cipher()
                 if cipher_tuple:
@@ -421,7 +422,7 @@ def _probe_tls13(domain: str, port: int, timeout: float) -> list[CipherResult]:
             ctx2.maximum_version = ssl.TLSVersion.TLSv1_3
             # set_ciphers only affects TLS 1.2 on many builds;
             # accept whatever TLS 1.3 cipher the server picks
-            with socket.create_connection((domain, port), timeout=timeout) as sock:
+            with net.create_connection((domain, port), timeout=timeout) as sock:
                 with ctx2.wrap_socket(sock, server_hostname=domain) as tls_sock:
                     c = tls_sock.cipher()
                     try:
@@ -471,7 +472,7 @@ def enumerate_ciphers(domain: str, port: int = 443, timeout: float = 6.0,
 
     # Quick reachability check
     try:
-        with socket.create_connection((domain, port), timeout=timeout):
+        with net.create_connection((domain, port), timeout=timeout):
             pass
     except Exception as e:
         result.error = f"unreachable:{e}"

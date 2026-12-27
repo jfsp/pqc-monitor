@@ -25,6 +25,7 @@ try:
 except ImportError:
     HAS_CRYPTOGRAPHY = False
 
+from scanner import net
 from scanner.cert_fields import dn_string, key_info, signature_hash, signature_name
 
 logger = logging.getLogger(__name__)
@@ -207,7 +208,7 @@ def probe_tls(domain: str, port: int = 443, timeout: int = 10) -> TLSProbeResult
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
 
-        with socket.create_connection((domain, port), timeout=timeout) as sock:
+        with net.create_connection((domain, port), timeout=timeout) as sock:
             # For SMTP/STARTTLS on port 465 we still wrap directly
             with ctx.wrap_socket(sock, server_hostname=domain) as tls_sock:
                 result.success = True

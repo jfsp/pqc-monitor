@@ -61,6 +61,7 @@ from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from typing import Optional
 
+from scanner import net
 from scanner.net import recv_exact
 
 logger = logging.getLogger(__name__)
@@ -257,7 +258,7 @@ def _selected_group_from_server_hello(payload: bytes) -> Optional[int]:
 def _connect(host: str, port: int, timeout: float,
              starttls: Optional[str] = None) -> socket.socket:
     """TCP connection ready for a ClientHello (STARTTLS upgrade done)."""
-    s = socket.create_connection((host, port), timeout=timeout)
+    s = net.create_connection((host, port), timeout=timeout)
     s.settimeout(timeout)
     if starttls:
         from scanner.starttls_probe import starttls_upgrade

@@ -22,10 +22,12 @@ import logging
 import os
 import sys
 import concurrent.futures
+import threading
 from typing import Optional
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from scanner import net
 from scanner.tls_probe import probe_tls
 from scanner.group_enum import enumerate_groups
 from scanner.starttls_probe import probe_starttls
@@ -136,6 +138,9 @@ class ScanOrchestrator:
         self.max_workers  = cfg.get("max_workers", 20)
         self.use_starttls = cfg.get("use_starttls", True)
         self.allow_private = bool(cfg.get("allow_private_addresses", False))
+        net.set_allow_private(self.allow_private)   # every scanner connection
+        self._blocked: dict = {}                    # run_id -> refused domains
+        self._blocked_lock = threading.Lock()
         self.do_chain     = cfg.get("chain_analysis", True)
         self.do_cipher_enum = cfg.get("cipher_enum", True)
         self.do_cdn       = cfg.get("cdn_detection", True)
@@ -188,6 +193,15 @@ class ScanOrchestrator:
             self.db.finish_run(run_id, "failed")
             logger.error(f"Scan run {run_id} failed: {e}")
             raise
+        finally:
+            with self._blocked_lock:
+                refused = self._blocked.pop(run_id, [])
+            if refused:
+                logger.warning(
+                    f"{len(refused)} domain(s) not scanned because they resolve to "
+                    f"non-public addresses: {', '.join(sorted(refused)[:10])}"
+                    f"{' ...' if len(refused) > 10 else ''}. To scan internal "
+                    f"hosts, {net.ALLOW_PRIVATE_HINT}")
         return run_id
 
     def reassess_run(self, run_id: str, guideline_ids: list = None) -> str:
@@ -245,6 +259,8 @@ class ScanOrchestrator:
                 f"{domain!r} resolves to non-public address(es) "
                 f"{', '.join(blocked)}: not scanned "
                 f"(scanning.allow_private_addresses is off)")
+            with self._blocked_lock:
+                self._blocked.setdefault(run_id, []).append(domain)
             self.db.save_scan_result(run_id, {
                 "domain": domain, "port": 0, "success": False,
                 "error": "non_public_address"})

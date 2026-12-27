@@ -25,6 +25,8 @@ import socket
 from dataclasses import dataclass, field, asdict
 from typing import Optional
 
+from scanner import net
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -552,6 +554,13 @@ def _passive_dns_enum(domain: str, ns_hosts: list,
         try:
             ns_ips = _resolve(ns_clean, "A", timeout) or _resolve(ns_clean, "AAAA", timeout)
             if not ns_ips:
+                continue
+            if not net.allow_private() and not net.is_public(ns_ips[0]):
+                # The NS name is in the scanned zone's hands: no TCP/53 to
+                # this server or the internal network.
+                logger.warning(f"AXFR for {domain}: {ns_clean} resolves to "
+                               f"non-public {ns_ips[0]}, skipped "
+                               f"({net.ALLOW_PRIVATE_HINT})")
                 continue
             logger.debug(f"Attempting AXFR for {domain} from {ns_clean}")
             xfr = dns.query.xfr(ns_ips[0], domain, timeout=timeout, lifetime=timeout * 2)

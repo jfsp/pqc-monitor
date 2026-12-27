@@ -17,6 +17,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional
 
+from scanner import net
 from scanner.tls_probe import _parse_certificate, _detect_pqc, _infer_key_exchange
 
 logger = logging.getLogger(__name__)
@@ -168,7 +169,7 @@ def probe_starttls(domain: str, port: int, timeout: int = 10) -> dict:
         return base
 
     try:
-        sock = socket.create_connection((domain, port), timeout=timeout)
+        sock = net.create_connection((domain, port), timeout=timeout)
     except (socket.timeout, ConnectionRefusedError, OSError) as e:
         base["error"] = f"connect:{e}"
         return base

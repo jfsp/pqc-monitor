@@ -1761,8 +1761,8 @@ scoping and file name.
 - Delta S4 residual: during an attack, a user on a browser never used before has
   to go through the reset e-mail. Trying one password on many accounts is limited
   only per IP address.
-- S2.4 resolves the name before connecting; a DNS answer that changes in between
-  (rebinding) is not caught.
+- Fixed in delta 26: S2.4 resolved the name before connecting, so a DNS answer
+  that changed in between (rebinding) was not caught.
 - Fixed in delta 24: `get_latest_assessments()` had lost the delta 12
   de-duplication again (`test_low_fixes…test_one_row_per_domain`).
 
@@ -1775,6 +1775,13 @@ scoping and file name.
   `cipher_enum`) and the HEAD request in `chain_validator` / `cdn_detector` now
   have an overall deadline: `scanner/net.py` (`recv_exact`, `https_head`).
   Tests: `tests/test_scanner_deadlines.py`.
+- 26: `net.create_connection()` replaces `socket.create_connection()` in every
+  scanner module (and `https_head()` via `HTTPConnection._create_connection`, a
+  CPython attribute): one resolution, every address must be public unless
+  `net.set_allow_private()` (set by `ScanOrchestrator.__init__` from the config).
+  AXFR skips a non-public name server. `scan_domains()` logs one summary warning
+  with the setting; the CLI shows it on stderr. Tests that start local servers on
+  127.0.0.1 opt in with `setUpModule`. Tests: `tests/test_private_addresses.py`.
 
 Rules for new code:
 - Every value inside an `innerHTML` template goes through `esc()`, wherever it

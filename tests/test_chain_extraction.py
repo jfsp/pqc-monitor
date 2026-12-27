@@ -41,6 +41,18 @@ from scanner.chain_validator import (
 NOW = datetime.datetime.now(datetime.timezone.utc)
 
 
+
+def setUpModule():
+    # Local test servers listen on 127.0.0.1, which scanner connections
+    # refuse unless private addresses are allowed (scanner/net.py).
+    from scanner import net
+    net.set_allow_private(True)
+
+
+def tearDownModule():
+    from scanner import net
+    net.set_allow_private(False)
+
 def _name(cn):
     return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
 

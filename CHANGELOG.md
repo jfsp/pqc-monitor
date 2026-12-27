@@ -74,6 +74,12 @@ This project uses [Semantic Versioning](https://semver.org/).
   HSTS and CDN detection are bounded in total time, not per read. A scanned server
   sending one byte at a time held a scan thread, and the scheduler's scan lock,
   for hours. TLS records over 2^14 + 256 bytes (RFC 8446 §5.2) are refused.
+- Every scanner connection (TLS, STARTTLS, group and cipher enumeration, chain,
+  HEAD) resolves the name once and connects to the address it checked, so a DNS
+  answer that changes after the pre-scan check (rebinding) no longer reaches
+  localhost or the internal network. Zone transfers are not attempted against a
+  name server with a non-public address. A scan run ends with one warning that
+  lists the domains not scanned and names `scanning.allow_private_addresses`.
 
 ### Fixed
 - **Domains in several organisations were counted once per organisation again.**

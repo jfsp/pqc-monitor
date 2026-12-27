@@ -35,6 +35,18 @@ DRIP = 0.2          # seconds between bytes, below every timeout used here
 STARTTLS_BOUND = 15
 
 
+
+def setUpModule():
+    # Local test servers listen on 127.0.0.1, which scanner connections
+    # refuse unless private addresses are allowed (scanner/net.py).
+    from scanner import net
+    net.set_allow_private(True)
+
+
+def tearDownModule():
+    from scanner import net
+    net.set_allow_private(False)
+
 class _Dripper:
     """Accepts connections and runs *handler(conn)*; closes on shutdown."""
 

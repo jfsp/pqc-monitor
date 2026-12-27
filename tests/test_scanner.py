@@ -278,7 +278,7 @@ class TestSummariseDomain(unittest.TestCase):
 # ── service_discovery (offline) ───────────────────────────────────────────────
 
 class TestServiceDiscovery(unittest.TestCase):
-    @patch("scanner.service_discovery.socket.create_connection")
+    @patch("scanner.service_discovery.net.create_connection")
     def test_open_port_returns_service(self, mock_conn):
         mock_conn.return_value.__enter__ = MagicMock(return_value=MagicMock())
         mock_conn.return_value.__exit__ = MagicMock(return_value=False)
@@ -286,14 +286,14 @@ class TestServiceDiscovery(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIsNone(err)
 
-    @patch("scanner.service_discovery.socket.create_connection",
+    @patch("scanner.service_discovery.net.create_connection",
            side_effect=ConnectionRefusedError)
     def test_refused_returns_false(self, _):
         ok, err = _tcp_connect("example.com", 9999, timeout=1)
         self.assertFalse(ok)
         self.assertEqual(err, "refused")
 
-    @patch("scanner.service_discovery.socket.create_connection",
+    @patch("scanner.service_discovery.net.create_connection",
            side_effect=socket.timeout)
     def test_timeout_returns_false(self, _):
         ok, err = _tcp_connect("example.com", 443, timeout=1)

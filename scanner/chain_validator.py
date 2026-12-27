@@ -40,6 +40,7 @@ from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from typing import Optional
 
+from scanner import net
 from scanner.cert_fields import (SIG_OID_NAMES, dn_string, key_info,
                                  signature_hash, signature_name)
 
@@ -349,7 +350,7 @@ def _extract_chain_ssl(domain: str, port: int,
     ctx.verify_mode    = ssl.CERT_NONE
 
     try:
-        with socket.create_connection((domain, port), timeout=timeout) as sock:
+        with net.create_connection((domain, port), timeout=timeout) as sock:
             with ctx.wrap_socket(sock, server_hostname=domain) as tls_sock:
                 chain = _peer_chain_der(tls_sock)
                 if chain:

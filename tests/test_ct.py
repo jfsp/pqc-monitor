@@ -32,6 +32,23 @@ from ct.ct_monitor import (
 from data.database import Database
 
 
+# Bootstrap admin password for the AuthStore the production app creates.
+os.environ.setdefault("PQC_ADMIN_PASSWORD", "changeme123")
+
+
+def _admin_client(db_path):
+    """Production app (app_factory) with an admin session."""
+    import auth.auth_routes as _ar
+    from app_factory import create_app
+    _ar._login_attempts.clear()
+    app = create_app({"db_path": db_path, "https_enabled": False,
+                      "secret_key": "test-secret-32-chars-exactly!!!"})
+    app.config["TESTING"] = True
+    client = app.test_client()
+    client.post("/login", data={"username": "admin", "password": "changeme123"})
+    return app, client
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _make_crtsh_entry(cert_id=1001, name="test.example.com",
@@ -467,9 +484,7 @@ class TestCTAPIEndpoints(unittest.TestCase):
         self.tmpdir = tempfile.mkdtemp()
         db_path = os.path.join(self.tmpdir, "api_test.db")
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-        from dashboard.app import create_app
-        self.app = create_app({"db_path": db_path})
-        self.client = self.app.test_client()
+        self.app, self.client = _admin_client(db_path)
         self.db = Database(db_path)
 
     def _seed(self):
@@ -479,14 +494,14 @@ class TestCTAPIEndpoints(unittest.TestCase):
         self.db.save_ct_summary(helper._make_summary_dict("api.es", pqc=2, total=8))
 
     def test_ct_stats_endpoint(self):
-        r = self.client.get("/api/ct/stats")
+        r = self.client.get("/app/api/ct/stats")
         self.assertEqual(r.status_code, 200)
         data = json.loads(r.data)
         self.assertIn("total_certs", data)
 
     def test_ct_summaries_endpoint(self):
         self._seed()
-        r = self.client.get("/api/ct/summaries")
+        r = self.client.get("/app/api/ct/summaries")
         self.assertEqual(r.status_code, 200)
         rows = json.loads(r.data)
         self.assertIsInstance(rows, list)
@@ -494,7 +509,7 @@ class TestCTAPIEndpoints(unittest.TestCase):
 
     def test_ct_certificates_endpoint(self):
         self._seed()
-        r = self.client.get("/api/ct/certificates")
+        r = self.client.get("/app/api/ct/certificates")
         self.assertEqual(r.status_code, 200)
         certs = json.loads(r.data)
         self.assertIsInstance(certs, list)
@@ -502,13 +517,13 @@ class TestCTAPIEndpoints(unittest.TestCase):
 
     def test_ct_timeline_endpoint(self):
         self._seed()
-        r = self.client.get("/api/ct/timeline")
+        r = self.client.get("/app/api/ct/timeline")
         self.assertEqual(r.status_code, 200)
         timeline = json.loads(r.data)
         self.assertIsInstance(timeline, list)
 
     def test_ct_monitor_endpoint_no_domains(self):
-        r = self.client.post("/api/ct/monitor",
+        r = self.client.post("/app/api/ct/monitor",
                              json={}, content_type="application/json")
         self.assertEqual(r.status_code, 400)
 
@@ -533,7 +548,7 @@ class TestCTAPIEndpoints(unittest.TestCase):
         }
         mock_monitor.return_value = [mock_summary]
 
-        r = self.client.post("/api/ct/monitor",
+        r = self.client.post("/app/api/ct/monitor",
                              json={"domains": ["mock.es"], "fetch_pem": False},
                              content_type="application/json")
         self.assertEqual(r.status_code, 200)
@@ -547,7 +562,7 @@ class TestCTAPIEndpoints(unittest.TestCase):
         helper.db = self.db
         self.db.save_ct_summary(helper._make_summary_dict("x.es"))
         self.db.save_ct_summary(helper._make_summary_dict("y.es"))
-        r = self.client.get("/api/ct/summaries?domain=x.es")
+        r = self.client.get("/app/api/ct/summaries?domain=x.es")
         rows = json.loads(r.data)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["domain"], "x.es")

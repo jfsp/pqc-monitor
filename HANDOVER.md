@@ -1479,7 +1479,8 @@ Fix: move cipher strings to a JSON data file. See §10 T1-1.
 
 ### 8.2 `dashboard/app.py` is a monolith
 
-~3200-line file with HTML+CSS+JS as a Python string. New views should use
+~3200-line file with HTML+CSS+JS as a Python string (`DASHBOARD_HTML`, its
+only content since delta 27). New views should use
 `static/` + Jinja2 templates.
 
 ### 8.3a Group enumeration adds ~15 TCP connections per domain
@@ -1782,6 +1783,8 @@ scoping and file name.
   AXFR skips a non-public name server. `scan_domains()` logs one summary warning
   with the setting; the CLI shows it on stderr. Tests that start local servers on
   127.0.0.1 opt in with `setUpModule`. Tests: `tests/test_private_addresses.py`.
+- 27: legacy `create_app()` removed from `dashboard/app.py` (§9.1). `TestCTAPIEndpoints`
+  and `TestRoadmapAPIEndpoints` log in as admin on `app_factory` (`/app/api/...`).
 
 Rules for new code:
 - Every value inside an `innerHTML` template goes through `esc()`, wherever it
@@ -1793,15 +1796,14 @@ Rules for new code:
 
 ## 9. Critical Implementation Notes
 
-### 9.1 The two Flask apps in dashboard/app.py
+### 9.1 One Flask app: app_factory.create_app()
 
-`dashboard/app.py` contains **two** `create_app()` implementations:
-- Legacy one: no authentication, unit tests only (§8.9 S2.1). Never expose it
-- `app_factory.create_app()` is the production entry point
+`app_factory.create_app()` is the only application. `dashboard/app.py` holds
+`DASHBOARD_HTML` only: its unauthenticated legacy `create_app()` (§8.9 S2.1)
+was removed in delta 27, and the CT and roadmap API tests run against the
+production app.
 
 **Always work in `app_factory.py` + `app_routes.py` + `admin/routes.py`.**
-(The legacy `/api/domain` returned `group_enum` while the production one did
-not until v1.12.0 — when adding fields, update `app_routes.py`.)
 
 ### 9.2 HTML structure of dashboard views
 

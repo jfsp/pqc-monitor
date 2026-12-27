@@ -9,8 +9,7 @@ Creates the Flask application with:
   - Security headers middleware
   - Session configuration for internet-facing deployment
 
-The original dashboard/app.py create_app() is no longer the entry point.
-Use this factory instead.
+This is the only application factory (dashboard/app.py holds the UI only).
 
 SPDX-License-Identifier: GPL-3.0-or-later
 Copyright (C) 2024 PQC-Monitor Contributors

@@ -3,8 +3,8 @@
 PQC-Monitor: score-only reassessment of stored scan data (no network).
 
 One implementation shared by every reassessment path:
-  * Orchestrator.reassess_run()  — POST /app/api/reassess, `pqc_monitor.py
-    reassess <run_id>` and the legacy dashboard
+  * Orchestrator.reassess_run()  — POST /app/api/reassess and `pqc_monitor.py
+    reassess <run_id>`
   * scripts/reassess_all.py      — score-only mode
 
 What is re-scored for a domain

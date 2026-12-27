@@ -32,6 +32,23 @@ from roadmap.generator import (
 from data.database import Database
 
 
+# Bootstrap admin password for the AuthStore the production app creates.
+os.environ.setdefault("PQC_ADMIN_PASSWORD", "changeme123")
+
+
+def _admin_client(db_path):
+    """Production app (app_factory) with an admin session."""
+    import auth.auth_routes as _ar
+    from app_factory import create_app
+    _ar._login_attempts.clear()
+    app = create_app({"db_path": db_path, "https_enabled": False,
+                      "secret_key": "test-secret-32-chars-exactly!!!"})
+    app.config["TESTING"] = True
+    client = app.test_client()
+    client.post("/login", data={"username": "admin", "password": "changeme123"})
+    return app, client
+
+
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 
 def _assessment(domain="test.com", score=50, level="weak", has_pqc=False,
@@ -597,9 +614,7 @@ class TestRoadmapAPIEndpoints(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         db_path = os.path.join(self.tmpdir, "api_rm.db")
-        from dashboard.app import create_app
-        self.app = create_app({"db_path": db_path})
-        self.client = self.app.test_client()
+        self.app, self.client = _admin_client(db_path)
         self.db = Database(db_path)
 
         # Seed some assessments
@@ -615,13 +630,13 @@ class TestRoadmapAPIEndpoints(unittest.TestCase):
         self._profiles = DOMAIN_PROFILES
 
     def test_roadmap_stats_endpoint(self):
-        r = self.client.get("/api/roadmap/stats")
+        r = self.client.get("/app/api/roadmap/stats")
         self.assertEqual(r.status_code, 200)
         data = json.loads(r.data)
         self.assertIsInstance(data, dict)
 
     def test_roadmap_list_endpoint(self):
-        r = self.client.get("/api/roadmap")
+        r = self.client.get("/app/api/roadmap")
         self.assertEqual(r.status_code, 200)
         data = json.loads(r.data)
         self.assertIsInstance(data, list)
@@ -630,18 +645,18 @@ class TestRoadmapAPIEndpoints(unittest.TestCase):
 
     def test_roadmap_domain_endpoint(self):
         domain = self._profiles[0]["domain"]
-        r = self.client.get(f"/api/roadmap/domain/{domain}")
+        r = self.client.get(f"/app/api/roadmap/domain/{domain}")
         self.assertEqual(r.status_code, 200)
         data = json.loads(r.data)
         self.assertEqual(data.get("domain"), domain)
         self.assertIn("items", data)
 
     def test_roadmap_domain_404(self):
-        r = self.client.get("/api/roadmap/domain/nonexistent.invalid")
+        r = self.client.get("/app/api/roadmap/domain/nonexistent.invalid")
         self.assertEqual(r.status_code, 404)
 
     def test_roadmap_generate_endpoint(self):
-        r = self.client.post("/api/roadmap/generate",
+        r = self.client.post("/app/api/roadmap/generate",
                               json={"run_id": self.run_id, "save": True},
                               content_type="application/json")
         self.assertEqual(r.status_code, 200)
@@ -651,14 +666,14 @@ class TestRoadmapAPIEndpoints(unittest.TestCase):
         self.assertTrue(data["saved"])
 
     def test_roadmap_generate_saves_to_db(self):
-        self.client.post("/api/roadmap/generate",
+        self.client.post("/app/api/roadmap/generate",
                           json={"run_id": self.run_id, "save": True},
                           content_type="application/json")
         stored = self.db.get_roadmaps(run_id=self.run_id)
         self.assertGreater(len(stored), 0)
 
     def test_roadmap_generate_no_assessments_400(self):
-        r = self.client.post("/api/roadmap/generate",
+        r = self.client.post("/app/api/roadmap/generate",
                               json={"run_id": "nonexistent-run"},
                               content_type="application/json")
         self.assertEqual(r.status_code, 400)

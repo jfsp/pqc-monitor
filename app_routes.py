@@ -107,9 +107,8 @@ def dashboard_home():
 
 
 # ── Protected API wrappers ────────────────────────────────────────────────────
-# Each endpoint mirrors the unprotected ones in dashboard/app.py but adds
-# auth + domain scoping.  The original create_app() routes are NOT registered
-# when using this blueprint — see the new create_app() in app_factory.py.
+# Every endpoint requires a login and applies the user's domain scoping;
+# registered by app_factory.create_app().
 
 @app_bp.route("/api/summary")
 @require_auth

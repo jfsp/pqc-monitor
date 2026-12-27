@@ -25,6 +25,12 @@ This project uses [Semantic Versioning](https://semver.org/).
   password recovery. At most five links per account are usable at a time.
 - Password fields recommend 15 characters or more. The minimum stays at 10.
 
+### Removed
+- The unauthenticated legacy `create_app()` in `dashboard/app.py` (about 330 lines,
+  with open scan, discovery, CT and save-domain endpoints). Docker had already
+  stopped using it; it remained importable. `dashboard/app.py` now holds the
+  dashboard HTML only.
+
 ### Security
 - **Stored XSS (critical, no login needed).** The admin Audit Log wrote the
   username of failed logins into the page as HTML, so an anonymous login attempt

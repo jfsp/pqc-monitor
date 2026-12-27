@@ -411,29 +411,47 @@ class Database:
         """Get the most recent assessment per domain, optionally filtered by org."""
         if org_id is not None:
             return self.get_assessments_by_org(org_id, run_id=run_id)
+        # One org per domain (the first by name, as get_domain_org() picks):
+        # joining domain_organisations directly returned the domain once per
+        # org, which double-counted multi-org domains in the analyst summary,
+        # the domain table and sector roadmaps. SQLite fills the bare columns
+        # from the row holding MIN(o.name).
+        org_join = """
+            LEFT JOIN (
+                SELECT do2.domain AS domain, o.id AS org_id, MIN(o.name) AS org_name,
+                       o.region AS org_region
+                FROM domain_organisations do2
+                JOIN organisations o ON o.id = do2.org_id
+                GROUP BY do2.domain
+            ) org ON org.domain = a.domain
+        """
         with self._connect() as conn:
             if run_id:
-                rows = conn.execute("""
-                    SELECT a.*, o.id as org_id, o.name as org_name, o.region as org_region
+                rows = conn.execute(f"""
+                    SELECT a.*, org.org_id, org.org_name, org.org_region
                     FROM assessments a
-                    LEFT JOIN domain_organisations do2 ON do2.domain = a.domain
-                    LEFT JOIN organisations o ON o.id = do2.org_id
+                    {org_join}
                     WHERE a.run_id=?
                     ORDER BY a.domain
                 """, (run_id,)).fetchall()
             else:
-                rows = conn.execute("""
-                    SELECT a.*, o.id as org_id, o.name as org_name, o.region as org_region
+                rows = conn.execute(f"""
+                    SELECT a.*, org.org_id, org.org_name, org.org_region
                     FROM assessments a
                     INNER JOIN (
                         SELECT domain, MAX(assessed_at) as max_ts
                         FROM assessments GROUP BY domain
                     ) latest ON a.domain=latest.domain AND a.assessed_at=latest.max_ts
-                    LEFT JOIN domain_organisations do2 ON do2.domain = a.domain
-                    LEFT JOIN organisations o ON o.id = do2.org_id
+                    {org_join}
                     ORDER BY a.score ASC
                 """).fetchall()
-        return [self._parse_assessment_row(r) for r in rows]
+        out, seen = [], set()
+        for r in rows:                      # same-timestamp ties: keep one row
+            if r["domain"] in seen:
+                continue
+            seen.add(r["domain"])
+            out.append(self._parse_assessment_row(r))
+        return out
 
     def get_assessed_domains(self, domains: list) -> set:
         """
@@ -1183,28 +1201,16 @@ class Database:
         across ALL runs. Keyed by data_type; each value gains a
         '_recorded_at' and '_run_id' field for provenance.
         """
-        with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT data_type, json_data, recorded_at, run_id "
-                "FROM domain_extra WHERE domain=? "
-                "ORDER BY recorded_at ASC",
-                (domain,)
-            ).fetchall()
-        result = {}
-        wanted = set(data_types) if data_types else None
-        for row in rows:  # ascending — later rows overwrite earlier ones
-            dt = row["data_type"]
-            if wanted and dt not in wanted:
-                continue
-            try:
-                blob = json.loads(row["json_data"])
-            except Exception:
-                blob = {}
-            if isinstance(blob, dict):
-                blob["_recorded_at"] = row["recorded_at"]
-                blob["_run_id"]      = row["run_id"]
-            result[dt] = blob
-        return result
+        # One index seek per type on idx_domain_extra_domain (domain,
+        # data_type, recorded_at). It used to read and filter every blob of
+        # every run of the domain in Python (cipher_enum blobs are large).
+        types = list(data_types or [])
+        if not types:
+            with self._connect() as conn:
+                types = [r["data_type"] for r in conn.execute(
+                    "SELECT DISTINCT data_type FROM domain_extra WHERE domain=?",
+                    (domain,))]
+        return self.latest_extra_for([domain], types).get(domain, {})
 
     def domains_with_successful_extra(self, data_type: str) -> set:
         """
@@ -1231,7 +1237,7 @@ class Database:
 
     def latest_extra_bulk(self, data_type: str) -> dict:
         """Most recent blob of `data_type` for EVERY domain, in one query.
-        Bulk counterpart to get_latest_domain_extra() (which full-scans per call).
+        Bulk counterpart to get_latest_domain_extra() (one domain per call).
         Each dict blob gains '_recorded_at' for freshness checks."""
         with self._connect() as conn:
             rows = conn.execute(

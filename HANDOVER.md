@@ -1763,8 +1763,8 @@ scoping and file name.
   only per IP address.
 - S2.4 resolves the name before connecting; a DNS answer that changes in between
   (rebinding) is not caught.
-- `test_low_fixes…test_one_row_per_domain` fails on the audited tree:
-  `get_latest_assessments()` has lost the delta 12 de-duplication again (P3 class).
+- Fixed in delta 24: `get_latest_assessments()` had lost the delta 12
+  de-duplication again (`test_low_fixes…test_one_row_per_domain`).
 
 Rules for new code:
 - Every value inside an `innerHTML` template goes through `esc()`, wherever it

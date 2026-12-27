@@ -71,6 +71,14 @@ This project uses [Semantic Versioning](https://semver.org/).
   `.dockerignore` keeps secrets and databases out of the image.
 - User e-mail addresses are no longer written to the service log.
 
+### Fixed
+- **Domains in several organisations were counted once per organisation again.**
+  `get_latest_assessments()` had lost the de-duplication from §8.8 #11; the
+  analyst summary, the domain table and sector roadmaps double-counted them. One
+  row per domain, the organisation first by name as `get_domain_org()` picks.
+- `get_latest_domain_extra()` (domain view) read every enrichment blob of every
+  run of the domain again; it does one index seek per data type.
+
 ### Added
 - **CBOM export per organisation.** An organisation's cryptographic inventory
   can be downloaded as a CycloneDX Cryptography Bill of Materials and loaded

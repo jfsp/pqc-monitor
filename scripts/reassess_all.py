@@ -180,8 +180,8 @@ if not domains:
 # Filter to domains whose PQC status predates offered-group detection
 if args.only_missing_groups:
     before = len(domains)
-    # ONE query, not one per domain: get_latest_domain_extra() scans the whole
-    # domain_extra table per call, so the naive loop is unusable at 5k domains.
+    # ONE query, not one per domain: a get_latest_domain_extra() call per
+    # domain is 5k round trips at production size.
     have_groups = db.domains_with_successful_extra("group_enum")
     domains = [d for d in domains if d not in have_groups]
     logger.info("--only-missing-groups: %d of %d domains lack usable group_enum "

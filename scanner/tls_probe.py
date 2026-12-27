@@ -18,8 +18,7 @@ from dataclasses import dataclass, asdict
 
 try:
     from cryptography import x509
-    from cryptography.hazmat.primitives.asymmetric import rsa, ec, dh, ed25519, ed448
-    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import rsa, ec, ed25519, ed448
     from cryptography.x509.oid import NameOID
     HAS_CRYPTOGRAPHY = True
 except ImportError:
@@ -281,13 +280,3 @@ def _infer_key_exchange(cipher_name: str) -> str:
         return "PSK"
     # TLS 1.3 suites don't encode key exchange in the name
     return "TLS1.3"
-
-
-def probe_domain_all_ports(domain: str, ports: list, timeout: int = 10) -> list:
-    """Probe multiple ports for a given domain."""
-    results = []
-    for port in ports:
-        r = probe_tls(domain, port, timeout)
-        if r.success or r.error not in ("connection_refused", "timeout"):
-            results.append(r.to_dict())
-    return results

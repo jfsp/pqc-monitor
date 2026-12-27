@@ -26,17 +26,6 @@ from scanner.orchestrator import ScanOrchestrator
 from domain_discovery.domain_finder import DomainDiscovery
 from data.database import Database
 
-try:
-    from rich.console import Console
-    from rich.table import Table
-    from rich.panel import Panel
-    from rich import print as rprint
-    console = Console()
-    HAS_RICH = True
-except ImportError:
-    HAS_RICH = False
-    console = None
-
 
 # ─── Config loading ──────────────────────────────────────────────────────────
 
@@ -256,7 +245,6 @@ def scan(ctx, domains, domain, sector, region, country_code, country,
         from scanner.dns_enumerator import (
             enumerate_domain, is_dnsdumpster_quota_exhausted, DnsDumpsterQuotaError
         )
-        from data.database import Database as _DB
         dd_key  = cfg.get("dnsdumpster_api_key", "")
         use_wl  = cfg.get("dns_use_wordlist", True)
         use_ct  = cfg.get("dns_use_ct", True)

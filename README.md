@@ -105,7 +105,6 @@ pqc-monitor/
 │   ├── dns_enumerator.py       # CT SANs + wordlist + DNSDumpster + passive DNS fallback
 │   ├── cdn_detector.py         # CDN detection (Cloudflare, Fastly, Akamai …)
 │   ├── crypto_assessor.py      # Multi-guideline scoring engine
-│   ├── crypto_extractor.py     # Raw scan → normalised CryptoFacts
 │   ├── ssllabs_client.py       # Qualys SSL Labs API v4 client (display-only grade)
 │   ├── ssllabs_sweep.py        # Throttled SSL Labs collection job (weekly schedule)
 │   ├── dns_status.py           # DNS presence check for no-TLS domains
@@ -644,7 +643,7 @@ sudo -u pqcmonitor /opt/pqc-monitor/.venv/bin/python3 \
     -m unittest discover -s /opt/pqc-monitor/tests -p 'test_*.py'
 ```
 
-716 tests covering: scoring engine, database layer, guidelines JSON, scanner
+743 tests covering: scoring engine, database layer, guidelines JSON, scanner
 modules, CDN detection, certificate chain validation, cipher enumeration,
 STARTTLS/MX handling, SSL Labs client and sweep, scheduler, DNS status of
 no-TLS domains, trends, CT monitor, roadmap generator, CBOM export,

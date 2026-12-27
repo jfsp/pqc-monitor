@@ -389,40 +389,6 @@ def enumerate_groups(domain: str, port: int = 443, timeout: float = 6.0,
     return result
 
 
-def group_enum_findings(res: GroupEnumResult) -> list[dict]:
-    """Findings derived from OFFERED groups (client-independent)."""
-    findings: list[dict] = []
-    if not res.success:
-        return findings
-
-    if res.has_pqc_kem:
-        findings.append({
-            "severity": "info", "category": "pqc",
-            "message": "Server offers post-quantum key exchange: "
-                       + ", ".join(res.pqc_groups),
-            "guideline": "all",
-            "recommendation": "Verify the implementation follows NIST FIPS 203 (ML-KEM).",
-        })
-        if not res.hybrid_only:
-            findings.append({
-                "severity": "low", "category": "pqc",
-                "message": "Server offers pure (non-hybrid) ML-KEM key exchange.",
-                "guideline": "all",
-                "recommendation": "Prefer hybrid groups (e.g. X25519MLKEM768) so the "
-                                  "exchange stays secure if either primitive fails.",
-            })
-    else:
-        findings.append({
-            "severity": "medium", "category": "pqc",
-            "message": "Server offers no post-quantum key-exchange group "
-                       "(harvest-now-decrypt-later exposure).",
-            "guideline": "all",
-            "recommendation": "Enable a hybrid group such as X25519MLKEM768 "
-                              "(NIST FIPS 203 / ML-KEM).",
-        })
-    return findings
-
-
 def probe_negative_control(domain: str, port: int = 443,
                            timeout: float = 6.0) -> dict:
     """Host-independent soundness check for the enumerator.

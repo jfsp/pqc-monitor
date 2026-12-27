@@ -22,7 +22,6 @@ AI-assisted development: portions generated with Claude (Anthropic)
 
 import os
 import logging
-from collections import Counter
 from dataclasses import dataclass, field
 from typing import Optional
 

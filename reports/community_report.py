@@ -211,7 +211,7 @@ def export_pdf(report: dict) -> bytes:
     Raises ImportError if weasyprint is not installed.
     """
     try:
-        from weasyprint import HTML, CSS
+        from weasyprint import HTML
     except ImportError:
         raise ImportError(
             "weasyprint is required for PDF export. "

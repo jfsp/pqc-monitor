@@ -49,7 +49,7 @@ logger = logging.getLogger(__name__)
 try:
     from cryptography import x509
     from cryptography.hazmat.primitives.asymmetric import rsa, ec, ed25519, ed448
-    from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
+    from cryptography.x509.oid import NameOID
     HAS_CRYPTO = True
 except ImportError:
     HAS_CRYPTO = False

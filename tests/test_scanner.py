@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 PQC-Monitor: Unit Tests — Scanner Modules
-Tests for tls_probe, crypto_extractor, service_discovery, and starttls_probe.
+Tests for tls_probe, service_discovery, and starttls_probe.
 All tests are offline (no network activity).
 
 SPDX-License-Identifier: GPL-3.0-or-later
@@ -14,41 +14,12 @@ import os
 import ssl
 import socket
 import unittest
-from datetime import datetime, timezone
 from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from scanner.tls_probe import _infer_key_exchange, _detect_pqc
-from scanner.crypto_extractor import (
-    extract, extract_all, summarise_domain, CryptoFacts,
-    _nearest_rsa_strength, _nearest_ecc_strength,
-)
 from scanner.service_discovery import _tcp_connect, _resolve_ip
-
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-def _make_raw(tls="TLSv1.3", cipher="TLS_AES_256_GCM_SHA384",
-              key_type="RSA", key_size=4096, sig_alg="sha256WithRSAEncryption",
-              hash_alg="SHA-256", pqc_kem=False, pqc_sig=False,
-              expiry=180, success=True, source="direct"):
-    return {
-        "domain": "test.example.com", "port": 443,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "success": success, "source": source,
-        "tls_version": tls, "cipher_suite": cipher, "cipher_bits": 256,
-        "key_exchange": "", "has_pqc_kem": pqc_kem, "has_pqc_sig": pqc_sig,
-        "pqc_algorithms": [],
-        "certificate": {
-            "subject_cn": "test.example.com",
-            "issuer_cn": "Test CA",
-            "key_type": key_type, "key_size_bits": key_size,
-            "signature_algorithm": sig_alg, "hash_algorithm": hash_alg,
-            "days_to_expiry": expiry, "is_self_signed": False,
-            "fingerprint_sha256": "abc123",
-        }
-    }
 
 
 # ── tls_probe helpers ─────────────────────────────────────────────────────────
@@ -90,189 +61,6 @@ class TestDetectPQC(unittest.TestCase):
         kem, sig, algos = _detect_pqc("dilithium3", "TLSv1.3")
         self.assertFalse(kem)
         self.assertTrue(sig)
-
-
-# ── crypto_extractor ──────────────────────────────────────────────────────────
-
-class TestRSAStrength(unittest.TestCase):
-    def test_known_sizes(self):
-        self.assertEqual(_nearest_rsa_strength(2048), 112)
-        self.assertEqual(_nearest_rsa_strength(3072), 128)
-        self.assertEqual(_nearest_rsa_strength(4096), 140)
-
-    def test_below_minimum(self):
-        self.assertLess(_nearest_rsa_strength(512), 80)
-
-    def test_large_key(self):
-        self.assertGreaterEqual(_nearest_rsa_strength(7680), 192)
-
-    def test_zero(self):
-        self.assertEqual(_nearest_rsa_strength(0), 0)
-
-
-class TestECCStrength(unittest.TestCase):
-    def test_p256(self):
-        self.assertEqual(_nearest_ecc_strength(256), 128)
-
-    def test_p384(self):
-        self.assertEqual(_nearest_ecc_strength(384), 192)
-
-    def test_small(self):
-        self.assertLess(_nearest_ecc_strength(192), 128)
-
-
-class TestExtract(unittest.TestCase):
-    def test_failed_scan_returns_none(self):
-        raw = _make_raw(success=False)
-        self.assertIsNone(extract(raw))
-
-    def test_shodan_source_always_extracted(self):
-        raw = _make_raw(success=False, source="shodan")
-        result = extract(raw)
-        self.assertIsNotNone(result)
-
-    def test_basic_extraction(self):
-        raw = _make_raw()
-        f = extract(raw)
-        self.assertIsInstance(f, CryptoFacts)
-        self.assertEqual(f.tls_version, "TLSv1.3")
-        self.assertEqual(f.cipher_suite, "TLS_AES_256_GCM_SHA384")
-        self.assertEqual(f.key_type, "RSA")
-        self.assertEqual(f.key_size_bits, 4096)
-
-    def test_strength_populated(self):
-        f = extract(_make_raw(key_type="RSA", key_size=2048))
-        self.assertEqual(f.key_strength_bits, 112)
-
-    def test_ecc_extraction(self):
-        f = extract(_make_raw(key_type="ECDSA", key_size=256))
-        self.assertEqual(f.key_type, "ECDSA")
-        self.assertEqual(f.key_strength_bits, 128)
-
-    def test_hash_strength_sha256(self):
-        f = extract(_make_raw(hash_alg="SHA-256"))
-        self.assertEqual(f.hash_strength_bits, 128)
-
-    def test_hash_strength_sha1(self):
-        f = extract(_make_raw(hash_alg="SHA-1"))
-        self.assertLess(f.hash_strength_bits, 100)
-
-    def test_broken_cipher_flag(self):
-        f = extract(_make_raw(cipher="TLS_RSA_WITH_RC4_128_SHA"))
-        self.assertTrue(f.has_broken_cipher)
-
-    def test_des_cipher_flag(self):
-        f = extract(_make_raw(cipher="TLS_RSA_WITH_3DES_EDE_CBC_SHA"))
-        self.assertTrue(f.has_broken_cipher)
-
-    def test_clean_cipher_no_broken_flag(self):
-        f = extract(_make_raw(cipher="TLS_AES_256_GCM_SHA384"))
-        self.assertFalse(f.has_broken_cipher)
-
-    def test_weak_rsa_key_flag(self):
-        f = extract(_make_raw(key_type="RSA", key_size=1024))
-        self.assertTrue(f.has_weak_key)
-
-    def test_strong_rsa_no_weak_flag(self):
-        f = extract(_make_raw(key_type="RSA", key_size=2048))
-        self.assertFalse(f.has_weak_key)
-
-    def test_deprecated_hash_md5(self):
-        f = extract(_make_raw(hash_alg="MD5"))
-        self.assertTrue(f.has_deprecated_hash)
-
-    def test_deprecated_hash_sha1(self):
-        f = extract(_make_raw(hash_alg="SHA-1"))
-        self.assertTrue(f.has_deprecated_hash)
-
-    def test_good_hash_no_deprecated_flag(self):
-        f = extract(_make_raw(hash_alg="SHA-256"))
-        self.assertFalse(f.has_deprecated_hash)
-
-    def test_old_tls_flag(self):
-        f = extract(_make_raw(tls="TLSv1.0"))
-        self.assertTrue(f.has_old_tls)
-
-    def test_tls13_no_old_flag(self):
-        f = extract(_make_raw(tls="TLSv1.3"))
-        self.assertFalse(f.has_old_tls)
-
-    def test_pqc_kem_detected(self):
-        f = extract(_make_raw(pqc_kem=True))
-        self.assertTrue(f.has_pqc_kem)
-        self.assertTrue(f.is_pqc_ready)
-
-    def test_forward_secrecy_ecdhe(self):
-        raw = _make_raw(cipher="TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384")
-        f = extract(raw)
-        self.assertTrue(f.has_forward_secrecy)
-
-    def test_no_forward_secrecy_rsa_static(self):
-        raw = _make_raw(tls="TLSv1.2", cipher="TLS_RSA_WITH_AES_256_GCM_SHA384")
-        raw["key_exchange"] = ""   # force inference from cipher name
-        f = extract(raw)
-        self.assertFalse(f.has_forward_secrecy)
-
-    def test_tls13_implicit_forward_secrecy(self):
-        # TLS 1.3 always has forward secrecy; key_exchange inferred as TLS1.3
-        raw = _make_raw(tls="TLSv1.3", cipher="TLS_AES_256_GCM_SHA384")
-        f = extract(raw)
-        self.assertTrue(f.has_forward_secrecy)
-
-    def test_overall_strength_is_minimum(self):
-        # RSA-2048 → 112 bits, SHA-1 → 69 bits; TLS 1.3 → 128; min = 69
-        f = extract(_make_raw(key_type="RSA", key_size=2048, hash_alg="SHA-1", tls="TLSv1.3"))
-        self.assertEqual(f.overall_strength_bits, 69)
-
-
-class TestExtractAll(unittest.TestCase):
-    def test_filters_failures(self):
-        raws = [
-            _make_raw(success=True),
-            _make_raw(success=False),
-            _make_raw(success=True),
-        ]
-        results = extract_all(raws)
-        self.assertEqual(len(results), 2)
-
-    def test_empty_input(self):
-        self.assertEqual(extract_all([]), [])
-
-    def test_none_in_list(self):
-        results = extract_all([None, _make_raw(), None])
-        self.assertEqual(len(results), 1)
-
-
-class TestSummariseDomain(unittest.TestCase):
-    def test_empty_returns_minimal(self):
-        s = summarise_domain("test.com", [])
-        self.assertEqual(s["services"], 0)
-
-    def test_pqc_aggregated(self):
-        facts = [
-            extract(_make_raw(pqc_kem=False)),
-            extract(_make_raw(pqc_kem=True)),
-        ]
-        s = summarise_domain("test.com", facts)
-        self.assertTrue(s["has_pqc"])
-
-    def test_broken_cipher_aggregated(self):
-        facts = [extract(_make_raw(cipher="TLS_RSA_WITH_RC4_128_SHA"))]
-        s = summarise_domain("test.com", facts)
-        self.assertTrue(s["has_broken_cipher"])
-
-    def test_min_expiry_picked(self):
-        f1 = extract(_make_raw(expiry=300))
-        f2 = extract(_make_raw(expiry=15))
-        s = summarise_domain("test.com", [f1, f2])
-        self.assertEqual(s["min_cert_expiry_days"], 15)
-
-    def test_tls_versions_collected(self):
-        f1 = extract(_make_raw(tls="TLSv1.3"))
-        f2 = extract(_make_raw(tls="TLSv1.2"))
-        s = summarise_domain("test.com", [f1, f2])
-        self.assertIn("TLSv1.3", s["tls_versions"])
-        self.assertIn("TLSv1.2", s["tls_versions"])
 
 
 # ── service_discovery (offline) ───────────────────────────────────────────────

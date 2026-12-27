@@ -87,7 +87,6 @@ PHASE_DESCRIPTIONS = {
 
 # Regulatory deadline anchors (used for date estimation)
 _NOW = datetime.now(timezone.utc).date()
-PHASE_1_DEADLINE = _NOW + timedelta(days=180)         # 6 months
 PHASE_2_DEADLINE = date(2026, 12, 31)                  # BSI 2026 mandate
 PHASE_3_DEADLINE = date(2030, 1, 1)                    # NIST 2030 horizon
 

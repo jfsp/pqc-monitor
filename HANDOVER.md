@@ -1051,7 +1051,6 @@ pqc-monitor/
 │   ├── orchestrator.py     # Scan coordinator (no SSL Labs calls since v1.12.0)
 │   ├── tls_probe.py        # TLS handshake prober
 │   ├── crypto_assessor.py  # Scoring engine (guidelines → findings → score/level)
-│   ├── crypto_extractor.py # Certificate field parser
 │   ├── cipher_enum.py      # Cipher suite enumerator
 │   ├── group_enum.py       # OFFERED key-exchange group enumerator — raw TLS 1.3
 │   │                       #   ClientHello + HelloRetryRequest. AUTHORITATIVE
@@ -1104,7 +1103,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW)
-├── tests/                  # 718 tests (597 at v1.12.0 + 121 since);
+├── tests/                  # 743 tests (597 at v1.12.0 + 146 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -1137,7 +1136,6 @@ Browser → Cloudflare Tunnel → nginx → Gunicorn → Flask
 orchestrator.scan_domain(domain)
   └── service_discovery  → open ports
   └── tls_probe          → TLS handshake per port
-  └── crypto_extractor   → parse certificate fields
   │   primary port = first successful direct-TLS port in
   │   443 > 8443 > 465 > 993 > 995 > 636 > 5061 > other (select_primary_port);
   │   none (STARTTLS-only host) → chain and cipher_enum are skipped;
@@ -1538,8 +1536,8 @@ Also run `python3 -m py_compile scanner/dns_enumerator.py` before deploying.
   (the scan itself has no resume; the SSL Labs sweep does). Deploys that
   touch `scanner/`/`scheduler/` during a monthly run cost a full rerun.
 - **Header nav overflows** horizontally below ~600 px.
-- `apscheduler` can be dropped from `requirements.txt` (no longer imported
-  by the scheduler) once confirmed unused elsewhere.
+- Done in delta 28: `apscheduler` dropped from `requirements.txt` (with
+  `pyOpenSSL`, `python-nmap`, `httpx`, `python-dateutil` and `rich`, none imported).
 
 ### 8.8 Code review 2026-10-16 (fixed in deltas 01–13)
 
@@ -1785,6 +1783,19 @@ scoping and file name.
   127.0.0.1 opt in with `setUpModule`. Tests: `tests/test_private_addresses.py`.
 - 27: legacy `create_app()` removed from `dashboard/app.py` (§9.1). `TestCTAPIEndpoints`
   and `TestRoadmapAPIEndpoints` log in as admin on `app_factory` (`/app/api/...`).
+- 28: dead code removed (CHANGELOG Unreleased, Removed). The suite passes in a
+  clean venv built from the new `requirements.txt`. `systemd/pqc-monitor-scheduler.service`
+  still says "APScheduler daemon" in a comment; left alone so the unit is not
+  redeployed for a comment.
+- Found, not fixed: `roadmap/generator.py` sets Phase 2 target dates to
+  `PHASE_2_DEADLINE` (2026-12-31) minus 60–180 days, so from now on every
+  generated roadmap shows Phase 2 dates in the past. The anchor and its "BSI
+  2026 mandate" label need a decision against current guidance (BSI, NIST IR
+  8547, EU roadmap) before changing.
+- Not done (medium confidence, decision needed): methods used only by tests,
+  config keys never read (`scanning.user_agent`, `scheduler.default_interval_days`,
+  `logging.*`), `POST /api/dns-enumerate` (no UI caller), `dnsutils` in the image,
+  one-off scripts and duplicate docs.
 
 Rules for new code:
 - Every value inside an `innerHTML` template goes through `esc()`, wherever it
@@ -2231,7 +2242,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **718 tests** (597 at v1.12.0 + 121 added since). All pass
+Current suite: **743 tests** (597 at v1.12.0 + 146 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

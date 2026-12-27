@@ -189,16 +189,6 @@ class DomainDiscovery:
             f.write("\n".join(domains) + "\n")
         logger.info(f"Saved {len(domains)} domains to {filename}")
 
-    def load_domain_list(self, filename: str) -> list:
-        """Load domain list from file."""
-        domains = []
-        with open(filename) as f:
-            for line in f:
-                line = line.strip()
-                if line and not line.startswith("#"):
-                    domains.append(line)
-        return domains
-
 
 # ──────────────────────────────────────────────────────────────
 # Sector keyword matching

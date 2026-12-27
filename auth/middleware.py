@@ -252,19 +252,6 @@ def require_community_manager(f: Callable) -> Callable:
     return require_role(ROLE_ADMIN, ROLE_COMMUNITY_MANAGER)(f)
 
 
-def scope_domains(domains: list[str], user: User) -> list[str]:
-    """
-    Filter a domain list to those the user is allowed to see.
-    Admins see everything; analysts see only their assigned domains.
-    """
-    if user.is_admin:
-        return domains
-    allowed = set(
-        current_app.config["AUTH_STORE"].get_user_domains(user.id)
-    )
-    return [d for d in domains if d in allowed]
-
-
 def filter_assessments(assessments: list, user: User) -> list:
     """Filter an assessment list to the user's visible domains."""
     if user.is_admin:

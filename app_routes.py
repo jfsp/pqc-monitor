@@ -24,7 +24,7 @@ from flask import (
 
 from auth.middleware import (
     require_auth, require_community_manager, current_user, filter_assessments,
-    scope_domains, _audit
+    _audit
 )
 from auth.models import ROLE_ADMIN
 

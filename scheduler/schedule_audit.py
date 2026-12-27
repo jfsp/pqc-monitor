@@ -164,12 +164,6 @@ def _known_by_service(db):
     return serviceable, na
 
 
-def _target_domains(db, include_na):
-    """The set of domains the auto schedule should cover."""
-    serviceable, na = _known_by_service(db)
-    return (serviceable | na) if include_na else serviceable
-
-
 # ─── Audit ────────────────────────────────────────────────────────────────
 
 def audit_schedules(db, include_na: bool = False) -> dict:

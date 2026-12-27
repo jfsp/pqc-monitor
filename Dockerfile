@@ -14,9 +14,9 @@ LABEL maintainer="PQC-Monitor Contributors"
 LABEL description="Post-Quantum Cryptography Readiness Monitor"
 LABEL license="GPL-3.0-or-later"
 
-# Install nmap for optional service discovery
+# dnsutils: dig / nslookup for troubleshooting DNS inside the container
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    nmap dnsutils \
+    dnsutils \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

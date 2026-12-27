@@ -54,10 +54,6 @@ TICK_SECONDS = 60
 SCHEDULED_NOTES_PREFIX = "scheduled:"
 DEFAULT_AUDIT_MONTHS = 13                # retention policy for audit_log
 
-# Kept for backwards compatibility with callers that checked it; the
-# scheduler no longer depends on APScheduler.
-HAS_APSCHEDULER = True
-
 
 def _now():
     return datetime.now(timezone.utc)
@@ -90,11 +86,6 @@ class ScanScheduler:
         self._running = {}                     # schedule_id -> Thread
         self._state_lock = threading.Lock()
         self._scan_lock = threading.Lock()     # one scan at a time
-
-    # Backwards-compatible attribute: truthy when jobs can run.
-    @property
-    def scheduler(self):
-        return self
 
     @property
     def running(self) -> bool:

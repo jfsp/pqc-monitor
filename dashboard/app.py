@@ -2678,9 +2678,6 @@ function renderRoadmapCharts(domains) {
   }
 }
 
-// Kept for backwards compatibility with any external caller.
-function showRoadmapDetail(domain) { openDomain(domain, 'roadmap', 'plan'); }
-
 // Build the action-plan HTML for the domain view from /api/roadmap/domain.
 function _dvPlanHtml(res, a) {
   if (a && a.level === 'na')

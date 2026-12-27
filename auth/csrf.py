@@ -73,8 +73,3 @@ def csrf_protect():
     if "/api/" in request.path:
         return jsonify({"error": "CSRF validation failed"}), 403
     return ("CSRF validation failed", 403)
-
-
-def csrf_field() -> str:
-    """Hidden input for inclusion in server-rendered forms."""
-    return f'<input type="hidden" name="csrf_token" value="{issue_token()}">'

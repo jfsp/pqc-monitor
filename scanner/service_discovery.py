@@ -203,25 +203,3 @@ def check_dnssec(domain: str) -> bool:
         return True
     except Exception:
         return False
-
-
-def full_service_profile(domain: str, ports: list = None,
-                         timeout: float = 5.0) -> dict:
-    """
-    Build a complete service profile for a domain:
-      - Open TLS ports
-      - TLSA / DANE records on port 443
-      - DNSSEC status
-    """
-    services = discover_tls_services(domain, ports, timeout)
-    tlsa = get_tlsa_records(domain, 443)
-    dnssec = check_dnssec(domain)
-
-    return {
-        "domain": domain,
-        "services": [s.to_dict() for s in services],
-        "tlsa_records": tlsa,
-        "has_dane": len(tlsa) > 0,
-        "has_dnssec": dnssec,
-        "open_ports": [s.port for s in services],
-    }

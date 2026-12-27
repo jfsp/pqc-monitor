@@ -333,7 +333,7 @@ def _resolve_sig_name(cert, oid: str) -> str:
 def _inspect_pubkey(pub_key) -> tuple[str, str, int]:
     """Return (oid_string, human_name, key_size_bits) for a public key."""
     try:
-        from cryptography.hazmat.primitives.asymmetric import rsa, ec, ed25519, ed448, dh
+        from cryptography.hazmat.primitives.asymmetric import rsa, ec, ed25519, ed448
         if isinstance(pub_key, rsa.RSAPublicKey):
             return ("1.2.840.113549.1.1.1", "RSA", pub_key.key_size)
         if isinstance(pub_key, ec.EllipticCurvePublicKey):

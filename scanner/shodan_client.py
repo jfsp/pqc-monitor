@@ -161,30 +161,3 @@ class ShodanClient:
             logger.warning(f"Shodan lookup error for {domain}: {e}")
 
         return results
-
-    def search_sector(self, query: str, max_results: int = 100) -> list:
-        """
-        Use Shodan search to find hosts matching a sector query.
-        E.g.: 'ssl.cert.subject.cn:*.bankofspain.es country:ES'
-        Returns list of {ip, port, domain, ssl_data}.
-        """
-        if not self.available:
-            return []
-        results = []
-        try:
-            search_results = self.api.search(query, limit=max_results)
-            for match in search_results.get("matches", []):
-                ssl_data = match.get("ssl", {})
-                hostnames = match.get("hostnames", [])
-                domain = hostnames[0] if hostnames else match.get("ip_str", "")
-                results.append({
-                    "ip": match.get("ip_str", ""),
-                    "port": match.get("port", 443),
-                    "domain": domain,
-                    "ssl_data": ssl_data,
-                    "org": match.get("org", ""),
-                    "country": match.get("location", {}).get("country_name", "")
-                })
-        except Exception as e:
-            logger.warning(f"Shodan search error: {e}")
-        return results

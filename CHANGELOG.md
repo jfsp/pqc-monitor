@@ -30,6 +30,14 @@ This project uses [Semantic Versioning](https://semver.org/).
   with open scan, discovery, CT and save-domain endpoints). Docker had already
   stopped using it; it remained importable. `dashboard/app.py` now holds the
   dashboard HTML only.
+- `scanner/crypto_extractor.py`, a parser from the first release that nothing
+  imported (its 37 tests went with it), and code nothing called:
+  `group_enum_findings`, `full_service_profile`, `probe_domain_all_ports`,
+  `ShodanClient.search_sector`, `DomainDiscovery.load_domain_list`,
+  `Database.get_user_org_ids`, `csrf_field`, `middleware.scope_domains`, the
+  APScheduler compatibility shims and unused imports.
+- Dependencies that nothing imports: `pyOpenSSL`, `python-nmap`, `httpx`,
+  `APScheduler`, `python-dateutil` and `rich`; `nmap` in the Docker image.
 
 ### Security
 - **Stored XSS (critical, no login needed).** The admin Audit Log wrote the

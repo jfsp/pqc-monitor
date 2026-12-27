@@ -1137,15 +1137,6 @@ class Database:
                     (user_id, oid, ts, granted_by)
                 )
 
-    def get_user_org_ids(self, user_id: int) -> list[int]:
-        """Return org IDs assigned to a user."""
-        with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT org_id FROM user_organisations WHERE user_id=?",
-                (user_id,)
-            ).fetchall()
-        return [r["org_id"] for r in rows]
-
     def get_org_domains_for_user(self, user_id: int) -> list[str]:
         """
         Return the flat list of domains the user can access via their org

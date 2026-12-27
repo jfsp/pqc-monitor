@@ -179,7 +179,9 @@ class TestOfferedGroups(unittest.TestCase):
         self.assertEqual(r.starttls, "smtp")
         self.assertEqual(set(r.offered_groups), set(self.direct.offered_groups))
         self.assertTrue(r.tls13_supported)
-        self.assertFalse(r.has_pqc_kem)
+        # OpenSSL >= 3.5 offers X25519MLKEM768 by default, 3.0 does not:
+        # compare with the direct-TLS baseline instead of assuming either.
+        self.assertEqual(r.has_pqc_kem, self.direct.has_pqc_kem)
         self.assertEqual(srv.connections, len(r.offered_groups) + 1)
         self.assertEqual(r.to_dict()["starttls"], "smtp")
 

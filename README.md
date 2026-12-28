@@ -438,6 +438,7 @@ depending on role:
 | Trends | Time-based trends (day/week/month/quarter, auto from schedule cadence): average score + domains monitored, readiness level share, PQC adoption; snapshot or scan-activity view; scope by organisation/community; per-domain history |
 | CT Monitor | Certificate Transparency log monitoring |
 | Roadmap | PQC migration plan generator |
+| Algorithms | Algorithm inventory of one organisation and search for the services using an algorithm (name or OID), CSV download |
 | Settings | Guidelines, scoring guide, version information |
 
 Analysts see only domains from their assigned domain lists. Admins see all domains.
@@ -462,6 +463,14 @@ community managers the organisations in their communities, and analysts the
 organisations assigned to them. Every export is written to the audit log. API:
 `GET /app/api/organisations/<id>/cbom?spec=1.6|1.7` (`findings=0`, `ct=0`,
 `notls=0` leave those parts out).
+
+**Algorithm search.** The **Algorithms** tab lists, for one organisation, every
+algorithm observed in its CBOM and the services that use a given algorithm,
+curve, key size or hash (name fragment such as `RSA` or `SHA-1`, or a dotted
+OID), with a CSV download. Same access rules as the CBOM export; audited.
+CLI: `pqc_monitor.py algo-search` (also across all organisations). API:
+`GET /app/api/organisations/<id>/algorithms?q=…`. How to get the same answer
+from a CBOM file with `jq`: [docs/CBOM-algorithm-search.md](docs/CBOM-algorithm-search.md).
 
 **Domain detail screen.** Clicking a domain on the Dashboard or Roadmap tab
 opens a full page with the score summary, all findings with their
@@ -536,6 +545,7 @@ python3 pqc_monitor.py --help
 | `roadmap` | Generate PQC migration roadmap |
 | `export` | Export results to CSV, JSON, or text |
 | `cbom` | Export one organisation's CBOM (CycloneDX 1.6/1.7): `--org <id\|name> [--spec 1.7] [-o file\|-]` |
+| `algo-search` | CSV of the services using an algorithm (name fragment or OID): `-m <term> [--exact] (--org <id\|name> \| --all-orgs) [--no-ct] [-o file\|-]` |
 | `report` | Generate a full text readiness report |
 | `list-runs` | List recent scan runs |
 | `list-schedules` | List configured schedules (kind, next and last run) |
@@ -549,6 +559,7 @@ python3 pqc_monitor.py scan --domains domains.txt --sector finance --region Spai
 python3 pqc_monitor.py roadmap --format text
 python3 pqc_monitor.py export --format csv -o results.csv
 python3 pqc_monitor.py cbom --org "Banco Ejemplo" --spec 1.6 -o banco.cdx.json
+python3 pqc_monitor.py algo-search --all-orgs -m RSA -m SHA-1 -o rsa-sha1.csv
 python3 pqc_monitor.py ct-monitor --domain example.com
 ```
 

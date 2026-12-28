@@ -103,6 +103,7 @@ def dashboard_home():
         user=user,
         is_admin=user.is_admin,
         can_view_group_report=user.can_view_group_report,
+        can_algo_search=user.can("cbom.export"),
     )
 
 
@@ -336,6 +337,79 @@ def api_org_cbom(org_id):
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@app_bp.route("/api/organisations/<int:org_id>/algorithms")
+@require_auth
+def api_org_algorithms(org_id):
+    """
+    Algorithm search over ONE organisation's CBOM (reports/algo_search.py).
+
+    Query: q=<terms> (comma-separated name fragments or dotted OIDs, max 10),
+    exact=1 (whole names), ct=0 (leave out CT-log certificates),
+    format=json (default) | csv (needs q). Without q: the inventory only.
+    Same permission and scope as the CBOM export.
+    """
+    from reports.algo_search import (AlgorithmMatcher, search_org, rows_to_csv,
+                                     csv_filename, MAX_JSON_ROWS)
+    user = current_user()
+    if not user.can("cbom.export"):
+        return jsonify({"error": "forbidden"}), 403
+    db = _db()
+    domains, note = _cbom_scope(user, db, org_id)
+    if domains is None:
+        return jsonify({"error": "forbidden"}), 403
+    org = db.get_organisation(org_id)
+    if not org:
+        return jsonify({"error": "organisation not found"}), 404
+    fmt = (request.args.get("format") or "json").strip().lower()
+    if fmt not in ("json", "csv"):
+        return jsonify({"error": "format must be json or csv"}), 400
+    q = (request.args.get("q") or "").strip()
+    exact = _flag_arg("exact", default=False)
+    include_ct = _flag_arg("ct")
+    matcher = None
+    if q:
+        try:
+            matcher = AlgorithmMatcher(q, exact=exact)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+    elif fmt == "csv":
+        return jsonify({"error": "q is required for the CSV export"}), 400
+    try:
+        res = search_org(db, org, domains, matcher, include_ct=include_ct,
+                         scope_note=note)
+    except Exception:
+        logger.exception("Algorithm search failed for org %s", org_id)
+        return jsonify({"error": "algorithm search failed"}), 500
+    rows = res["rows"]
+    _audit("algo.search", resource=f"org:{org_id}",
+           detail=(f"q={','.join(matcher.terms) if matcher else '-'} "
+                   f"exact={int(exact)} ct={int(include_ct)} format={fmt} "
+                   f"rows={len(rows)}"))
+    if fmt == "csv":
+        return Response(
+            rows_to_csv(rows),
+            content_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{csv_filename(org)}"',
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+    resp = jsonify({
+        "org": {"id": org["id"], "name": org.get("name", "")},
+        "scope": note,
+        "query": matcher.terms if matcher else [],
+        "exact": exact,
+        "ct": include_ct,
+        "inventory": res["inventory"],
+        "total_rows": len(rows),
+        "truncated": len(rows) > MAX_JSON_ROWS,
+        "rows": rows[:MAX_JSON_ROWS],
+    })
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 # TCP port -> service label. Direct-TLS ports plus the STARTTLS set; anything

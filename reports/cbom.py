@@ -1134,11 +1134,16 @@ class _Builder:
             self.dep(ref, sig_ref, key_ref)
             if c.get("issuer_ref") and c["issuer_ref"] in self.cert_data:
                 self.dep(ref, c["issuer_ref"])
-            # Where the certificate was seen is where its key and algorithms are used.
-            for loc in list(self.occ.get(ref, {})):
-                self.occur(key_ref, loc, "certificate public key")
-                self.occur(key_alg_ref, loc, "certificate key algorithm")
-                self.occur(sig_ref, loc, "certificate signature")
+            # Where the certificate was seen is where its key and algorithms are
+            # used. The label names the certificate's role there ("server
+            # certificate", "certificate chain (root)", "CT log entry"), so a
+            # CA's key is not mistaken for the server's own. algorithm() also
+            # records the parts (e.g. the SHA-1 of RSA-PKCS1-1.5-SHA-1).
+            for loc, labels in list(self.occ.get(ref, {}).items()):
+                role = labels[0] if labels else "certificate"
+                self.occur(key_ref, loc, f"{role}: public key")
+                self.algorithm(key_alg, loc, f"{role}: key algorithm")
+                self.algorithm(sig, loc, f"{role}: signature")
 
             nb, na = _dt(c.get("not_before")), _dt(c.get("not_after"))
             subject = c.get("subject_dn") or (f"CN={c['subject_cn']}" if c.get("subject_cn") else "")

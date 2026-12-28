@@ -184,8 +184,32 @@ This project uses [Semantic Versioning](https://semver.org/).
   candidate, because mail servers rate-limit. `group_enum` blobs gain
   `starttls`. `starttls_probe.starttls_upgrade()` is the shared
   plaintext-upgrade step.
+- **Algorithm search.** Lists the services of an organisation that use a given
+  algorithm, curve, key size or hash (for example after a deprecation
+  announcement), from the organisation's CBOM. Terms are name fragments
+  (`RSA`, `SHA-1`) or dotted OIDs (`1.2.840.10045.3.1.7` finds both the
+  P-256 ECDH group and ECDSA P-256 keys); `exact` for whole names. Each row
+  gives domain, endpoint (or CT-log entry), algorithm, OID, NIST quantum level,
+  context (offered group, cipher suite, server/chain/CT certificate key or
+  signature) and whether the algorithm is used directly or only as part of
+  another one (hybrid KEM half, signature hash). New module
+  `reports/algo_search.py`.
+  - CLI: `pqc_monitor.py algo-search -m <term> [-m …] [--exact]
+    (--org <id|name> … | --all-orgs) [--no-ct] [-o file.csv|-]` (CSV, one
+    organisation at a time even with `--all-orgs`).
+  - UI: new **Algorithms** tab — pick an organisation, see every algorithm
+    observed there, click or type to search, download CSV.
+  - API: `GET /app/api/organisations/<id>/algorithms?q=…&exact=1&ct=0&format=csv`.
+    Same permission and scope as the CBOM export; audited as `algo.search`.
+  - `docs/CBOM-algorithm-search.md`: how to extract the same answer from a
+    CBOM file with `jq`, naming and OID tables, coverage limits.
 
 ### Changed
+- CBOM occurrences of certificate keys and signatures name the certificate's
+  role (`server certificate: signature`, `certificate chain (root): key
+  algorithm`, `CT log entry: …`) instead of a generic label, and the hash of a
+  certificate signature is recorded where it is used (`part of
+  RSA-PKCS1-1.5-SHA-1`), so a search by hash name or OID finds it.
 - `/api/organisations` returns, for community managers, the organisations of
   their communities as well as the ones assigned to them (the same set as the
   Group Report). For non-admins each organisation now includes `domains` and

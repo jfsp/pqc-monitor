@@ -99,6 +99,7 @@ copy it to `/etc/systemd/system/` and `systemctl daemon-reload` by hand.
 | 1.11.0 | User management Phase 1 (mailer, `/forgot` + `/reset`, `session_epoch`, `must_change_password`, CSRF, auth hardening; **schema v18**); schedule coverage audit + monthly auto-schedule; dashboard shows TLS-serving ports |
 | 1.10.0 | **PQC detection was broken for every server ever scanned** — rewritten to enumerate the key-exchange groups the server *offers* (raw ClientHello + HelloRetryRequest). New `scanner/group_enum.py`, `scripts/pqc_selftest.py`, GREASE soundness control, `domain_extra` index fix (full table scan → indexed) |
 | Unreleased | **CBOM export** per organisation (CycloneDX 1.6 default / 1.7): `reports/cbom.py`, `GET /app/api/organisations/<id>/cbom`, `pqc_monitor.py cbom`, permission `cbom.export`; `/api/organisations` returns community orgs to community managers (+ `domains` for non-admins) |
+| Unreleased | **Algorithm search** over an org's CBOM: `reports/algo_search.py`, `GET /app/api/organisations/<id>/algorithms`, `pqc_monitor.py algo-search` (CSV, `--all-orgs`), Algorithms tab, `docs/CBOM-algorithm-search.md`; CBOM certificate occurrences name the certificate role |
 | 1.12.0 | Time-based **Trends** (`data/trends.py`: calendar buckets, auto granularity, snapshot/activity, org/community scope, RBAC fix, result cache, covering index `idx_assessments_trend`); DB-driven scheduler (`next_run` source of truth, APScheduler removed); no-TLS monthly rescan + `dns_status`; throttled SSL Labs sweep (inline scan lookup removed); domain detail screen (`#domain/<name>`); dashboard loading state; fix: IP-address SANs dropped the domain's result; fix: `/api/domain` never returned `group_enum` |
 
 ### 2.8 — v1.8.0 detail
@@ -888,6 +889,62 @@ web restart on `reports/`, `data/`, `auth/`, `admin/` and `dashboard/`.
 4. CLI: `sudo -u pqcmonitor .venv/bin/python pqc_monitor.py --config
    /etc/pqc-monitor/config.yaml cbom --org <id> -o /tmp/org.cdx.json`.
 
+### 2.12e — Unreleased: algorithm search over the CBOM (2026-12-03, ported 2026-12-28)
+
+**Why.** When a classical algorithm, curve, key size or hash is deprecated or
+broken, operators need the list of services that use it. The per-organisation
+CBOM (§2.12d) already holds every observed algorithm with the places it was
+seen (`evidence.occurrences`), so the search is a filter over it — no new
+data, no schema change.
+
+**Design** (`reports/algo_search.py`)
+- `search_org()` builds the org's CBOM (`include_findings=False`,
+  `include_no_tls=False`) and filters algorithm components with
+  `AlgorithmMatcher`: dotted OID → exact OID match; other terms →
+  case-insensitive name fragment, or whole name with `exact`. Terms are
+  validated (max 10, ≤ 64 chars, `[A-Za-z0-9 ._+-/()]`; no regex, so no ReDoS;
+  rejected input is not echoed).
+- One row per (algorithm, occurrence, domain). `crt.sh` occurrences are tied
+  to domains through the certificate property `pqc-monitor:ct:domain`.
+  `direct_use = no` when every context label is `part of …`.
+- `inventory()` gives every algorithm with endpoint/domain/CT counts (the
+  Algorithms tab's chips).
+- CSV via `rows_to_csv()`, cells through `report_generator.csv_safe()` (§8.9 S2.8).
+- UI values all go through `esc()`; the domain link passes the name in
+  `data-domain` (§8.9 rules, `tests/test_ui_handlers.py`).
+- CBOM change: certificate key/signature occurrences now carry the
+  certificate's role (`server certificate: signature`, `certificate chain
+  (root): key algorithm`, `CT log entry: …`), and go through
+  `_Builder.algorithm()` so a signature's hash gets a `part of …` occurrence
+  (a SHA-1 search by OID now finds SHA-1-signed certificates).
+- CT certificates from Cert Spotter or ctlogs.dev have no crt.sh id; delta 29
+  locates them as `https://crt.sh/?q=<sha256>`, and the search maps that
+  location to the domain like a crt.sh id (`tests/test_algo_search.py`
+  `TestCTWithoutCrtShId`).
+
+**Access.** Same permission and scope as the CBOM export (`cbom.export`,
+`_cbom_scope()`), one organisation per request. The CLI `--all-orgs` builds
+one CBOM at a time and streams CSV rows, so memory stays bounded.
+
+**Cost.** One request = one CBOM build for one org (the same work as a CBOM
+download). Nothing is cached; nothing is run on page load except the
+inventory of the selected org.
+
+**Files:** `reports/algo_search.py` (new), `reports/cbom.py`,
+`app_routes.py`, `dashboard/app.py`, `pqc_monitor.py` (`algo-search`;
+`_resolve_org()` shared with `cbom`), `tests/test_algo_search.py` (new),
+`docs/CBOM-algorithm-search.md` (new), `CHANGELOG.md`, `README.md`,
+`HANDOVER.md`.
+
+**Deploy / verify**
+1. Deploy (web and scheduler restart).
+   If the earlier build of this feature (made on `6cb7589`, 2026-12-03) is
+   deployed, this commit replaces it.
+2. Dashboard → **Algorithms** → pick an organisation → click `RSA-2048` in
+   the inventory → rows appear → ⬇ CSV. `audit_log` has `algo.search` rows.
+3. CLI: `sudo -u pqcmonitor .venv/bin/python pqc_monitor.py --config
+   /etc/pqc-monitor/config.yaml algo-search --org <id> -m SHA-1 -o -`.
+
 ### 2.13 — Production actions taken on the live DB (v1.10.0 session)
 
 1. Ran `fix_mx_entries.py` — repaired malformed `domain` keys
@@ -1047,7 +1104,8 @@ pqc-monitor/
 ├── reports/
 │   ├── report_generator.py # CSV/JSON/text export
 │   ├── community_report.py # Group Report: build_report(), export_csv(), export_pdf()
-│   └── cbom.py             # CycloneDX CBOM per organisation (1.6 / 1.7) (NEW, §2.12d)
+│   ├── cbom.py             # CycloneDX CBOM per organisation (1.6 / 1.7) (NEW, §2.12d)
+│   └── algo_search.py      # Algorithm search over an org's CBOM (NEW, §2.12e)
 ├── scanner/
 │   ├── orchestrator.py     # Scan coordinator (no SSL Labs calls since v1.12.0)
 │   ├── tls_probe.py        # TLS handshake prober
@@ -1098,7 +1156,7 @@ pqc-monitor/
 │   ├── pqc-monitor.target
 │   ├── nginx-pqc-monitor.conf  # Sample reverse-proxy config
 │   └── pqc-monitor.env     # Secrets template
-├── docs/                   # DATABASE.md, historical handovers, presentation deck
+├── docs/                   # DATABASE.md, CBOM-algorithm-search.md, historical handovers, presentation deck
 ├── install.sh              # --demo (dev) / --production installer
 ├── Dockerfile              # Container image (development convenience)
 ├── docker-compose.yml      # Compose stack for local runs
@@ -1406,6 +1464,7 @@ Bulk collection is the scheduled sweep (§2.12b), not an endpoint.
 |--------|------|------|-------------|
 | GET | `/api/organisations` | user | Orgs visible to current user (community managers: + their communities' orgs); non-admin rows include `domains`, `domain_count` |
 | GET | `/api/organisations/<id>/cbom` | `cbom.export` + scope | CycloneDX CBOM of one org (§2.12d). `spec=1.6\|1.7`, `findings=0`, `ct=0`, `notls=0`. 403 outside scope (incl. unknown ids for non-admins), 404 unknown id (admin), 400 bad spec. Audited `cbom.export` |
+| GET | `/api/organisations/<id>/algorithms` | `cbom.export` + scope | Algorithm search over the org's CBOM (§2.12e). `q=` comma-separated name fragments / OIDs (max 10), `exact=1`, `ct=0`, `format=json\|csv` (csv needs q). No q → inventory only. JSON rows capped at 2,000 (`truncated`). 400 bad term/format. Audited `algo.search` |
 | POST | `/api/organisations` | admin | Create org |
 | PUT | `/api/organisations/<id>` | admin | Update org |
 | DELETE | `/api/organisations/<id>` | admin | Delete org |
@@ -1461,6 +1520,7 @@ community managers and to the CBOM export (`_cbom_scope`).
 | Trends | ✓ | ✓ | ✓ |
 | CT Monitor | ✓ | ✓ (view only) | ✓ (view only) |
 | Roadmap | ✓ | ✓ (view only) | ✓ (view only) |
+| Algorithms | ✓ any org | ✓ own communities' orgs | ✓ own orgs (visible domains) |
 | Settings | ✓ | ✓ | ✓ |
 
 The domain detail screen (`#domain/<name>`) has no tab; it is reachable from

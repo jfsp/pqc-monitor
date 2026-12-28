@@ -285,6 +285,7 @@ footer {
     <button class="nav-btn" onclick="showView('trends',this)">Trends</button>
     <button class="nav-btn" onclick="showView('ct',this)">CT Monitor</button>
     <button class="nav-btn" onclick="showView('roadmap',this)">Roadmap</button>
+    {% if can_algo_search %}<button class="nav-btn" onclick="showView('algorithms',this)">Algorithms</button>{% endif %}
     <button class="nav-btn" onclick="showView('settings',this)">Settings</button>
   </div>
 </div>
@@ -945,6 +946,46 @@ footer {
   </div>
   {% endif %}
 
+  <!-- ═══ ALGORITHM SEARCH VIEW (one organisation at a time) ═══ -->
+  {% if can_algo_search %}
+  <div id="view-algorithms" class="view">
+    <div class="panel">
+      <div class="panel-header"><div class="panel-title">Algorithm Search</div></div>
+      <div class="panel-body">
+        <div class="form-row" style="align-items:center">
+          <select id="as-org" aria-label="Organisation" onchange="asLoadInventory()" style="min-width:220px">
+            <option value="">— Select organisation —</option>
+          </select>
+          <input type="text" id="as-q" maxlength="400" style="flex:1;min-width:240px"
+            placeholder="Name or OID, comma-separated — e.g. RSA, SHA-1, 1.2.840.10045.3.1.7"
+            onkeydown="if(event.key==='Enter'){asSearch();}">
+          <label style="font-size:.8rem;color:var(--muted)"><input type="checkbox" id="as-exact"> Exact name</label>
+          <label style="font-size:.8rem;color:var(--muted)"><input type="checkbox" id="as-ct" checked> CT-log certificates</label>
+          <button class="btn" id="as-btn-search" onclick="asSearch()" disabled>Search</button>
+          <button class="btn-outline" id="as-btn-csv" onclick="asExportCsv()" disabled>⬇ CSV</button>
+        </div>
+        <div style="font-size:.74rem;color:var(--muted);margin-bottom:.75rem">
+          Searches the organisation's CBOM: offered key-exchange groups, cipher-suite algorithms and
+          certificate keys and signatures (server, chain, CT log). A name matches any algorithm that
+          contains it; an OID matches exactly. <em>Direct</em> = no means the algorithm is only a part
+          of another one (hybrid group, signature hash). External TLS view only.
+        </div>
+        <div id="as-status" style="font-size:.82rem;margin-bottom:.75rem"></div>
+        <div id="as-inventory" style="display:flex;flex-wrap:wrap;gap:.35rem;margin-bottom:1rem"></div>
+        <table class="domain-table" id="as-table" style="display:none">
+          <thead><tr>
+            <th>Domain</th><th>Where</th><th>Algorithm</th><th>Context</th>
+            <th title="No = only a part of another algorithm">Direct</th>
+            <th title="NIST PQC security category (0 = broken by a quantum computer)">NIST Q</th>
+            <th>Assessed</th>
+          </tr></thead>
+          <tbody id="as-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
   <div id="view-settings" class="view">
     <div class="panel">
       <div class="panel-header"><div class="panel-title">Guidelines in Use</div></div>
@@ -1029,6 +1070,7 @@ function showView(name, btn) {
   if (name === 'ct')        { loadCTStats(); loadCTSummaries(); loadCTPQCCerts(); loadCTTimeline(); }
   if (name === 'roadmap')   { loadRoadmapStats(); loadRoadmapTable(); populateRoadmapRunSel(); }
   if (name === 'settings')  { renderSettingsVersion(); }
+  if (name === 'algorithms') { asInit(); }
 }
 
 // ─── Summary ─────────────────────────────────────────────────────────────────
@@ -1445,7 +1487,7 @@ const _PQC_GROUP_RE = /mlkem|kyber|ml-kem|frodo|ntru|sntrup/i;
 function _isPqcGroup(g){ return !!g && _PQC_GROUP_RE.test(g); }
 const _SEV_ORDER = { critical:0, high:1, medium:2, low:3, info:4 };
 const _DV_SECTIONS = ['summary','findings','tls','plan'];
-const _DV_VIEW_LABEL = { dashboard:'Dashboard', roadmap:'Roadmap' };
+const _DV_VIEW_LABEL = { dashboard:'Dashboard', roadmap:'Roadmap', algorithms:'Algorithms' };
 
 let _sslLabsPollTimer = null;
 let _detailDomain     = null;   // domain currently shown
@@ -3218,6 +3260,159 @@ function grExportPDF() {
 function grExportCbom(orgId) {
   if (!orgId) return;
   window.location = cbomUrl(orgId);
+}
+
+// ─── Algorithm search (one organisation at a time; scope = CBOM export) ─────
+let _asToken = 0;
+let _asShown = null;   // {orgId, params} of the result on screen (for CSV)
+
+async function asInit() {
+  const sel = document.getElementById('as-org');
+  if (!sel) return;
+  let orgs = Array.isArray(_orgsCache) ? _orgsCache : [];
+  if (!orgs.length) {
+    try {
+      const r = await fetch('/api/organisations');
+      const d = r.ok ? await r.json() : [];
+      orgs = Array.isArray(d) ? d : [];
+    } catch (e) { orgs = []; }
+  }
+  const want = sel.value || document.getElementById('filter-org')?.value || '';
+  sel.innerHTML = '<option value="">— Select organisation —</option>' +
+    orgs.map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('');
+  if (want && orgs.some(o => String(o.id) === String(want))) sel.value = String(want);
+  if (!orgs.length) { _asStatus('No organisation is assigned to you.', true); return; }
+  if (sel.value && (!_asShown || _asShown.orgId !== sel.value)) asLoadInventory();
+  else if (!sel.value) _asStatus('Select an organisation to see its algorithms.');
+}
+
+function _asStatus(text, isErr) {
+  const el = document.getElementById('as-status');
+  if (!el) return;
+  el.textContent = text || '';
+  el.style.color = isErr ? 'var(--critical)' : 'var(--text)';
+}
+
+function _asParams(withQuery) {
+  const p = new URLSearchParams();
+  const q = (document.getElementById('as-q')?.value || '').trim();
+  if (withQuery && q) p.set('q', q);
+  if (withQuery && document.getElementById('as-exact')?.checked) p.set('exact', '1');
+  if (!document.getElementById('as-ct')?.checked) p.set('ct', '0');
+  return p;
+}
+
+async function _asFetch(orgId, params) {
+  const r = await fetch(`/api/organisations/${encodeURIComponent(orgId)}/algorithms?${params}`);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  return d;
+}
+
+function _asRenderInventory(inv) {
+  const wrap = document.getElementById('as-inventory');
+  wrap.innerHTML = '';
+  (inv || []).forEach(a => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tls-pill';
+    b.style.cursor = 'pointer';
+    if (a.nist_quantum_level === '0') b.style.color = 'var(--weak)';
+    b.textContent = `${a.algorithm} · ${a.domains}`;
+    b.title = `${a.primitive || 'algorithm'}${a.oid ? ' — OID ' + a.oid : ''}` +
+      `${a.nist_quantum_level !== '' ? ' — NIST Q' + a.nist_quantum_level : ''}` +
+      ` — ${a.endpoints} endpoint(s), ${a.domains} domain(s), ${a.ct_entries} CT entr(ies)`;
+    b.onclick = () => {
+      document.getElementById('as-q').value = a.algorithm;
+      document.getElementById('as-exact').checked = true;
+      asSearch();
+    };
+    wrap.appendChild(b);
+  });
+}
+
+async function asLoadInventory() {
+  const orgId = document.getElementById('as-org')?.value || '';
+  document.getElementById('as-btn-search').disabled = !orgId;
+  document.getElementById('as-btn-csv').disabled = true;
+  document.getElementById('as-table').style.display = 'none';
+  document.getElementById('as-inventory').innerHTML = '';
+  _asShown = null;
+  if (!orgId) { _asStatus('Select an organisation to see its algorithms.'); return; }
+  const token = ++_asToken;
+  _asStatus("Loading the organisation's algorithms…");
+  try {
+    const d = await _asFetch(orgId, _asParams(false));
+    if (token !== _asToken) return;
+    _asRenderInventory(d.inventory);
+    _asShown = { orgId, params: null };
+    _asStatus(`${(d.inventory || []).length} algorithms observed in ${d.org.name}` +
+      (d.scope && d.scope !== 'organisation' ? ` (${d.scope})` : '') +
+      '. Click one, or type a search.');
+  } catch (e) {
+    if (token === _asToken) _asStatus(`Could not load algorithms: ${e.message}`, true);
+  }
+}
+
+// Domain cell: a link to the domain screen for scanned endpoints (name passed
+// through data-domain), plain text for CT-log rows.
+function _asDomainCell(r) {
+  const d = esc(r.domain);
+  if (r.source !== 'tls-scan') return d;
+  return `<a class="domain-link" href="#domain/${encodeURIComponent(r.domain || '')}" data-domain="${d}" ` +
+    `onclick="openDomain(this.dataset.domain,'algorithms');return false">${d}</a>`;
+}
+
+// Where cell: the endpoint URI, or a link for a crt.sh CT entry only.
+function _asWhereCell(r) {
+  const e = String(r.endpoint || '');
+  if (r.source === 'ct-log' && /^https:\/\/crt\.sh\/\?/.test(e)) {
+    return `<a href="${esc(e)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">CT log</a>`;
+  }
+  return esc(e);
+}
+
+async function asSearch() {
+  const orgId = document.getElementById('as-org')?.value || '';
+  const params = _asParams(true);
+  if (!orgId) { _asStatus('Select an organisation first.', true); return; }
+  if (!params.get('q')) { _asStatus('Type an algorithm name or OID.', true); return; }
+  const token = ++_asToken;
+  document.getElementById('as-btn-csv').disabled = true;
+  _asStatus('Searching…');
+  try {
+    const d = await _asFetch(orgId, params);
+    if (token !== _asToken) return;
+    _asRenderInventory(d.inventory);
+    const rows = d.rows || [];
+    const doms = new Set(rows.map(r => r.domain));
+    document.getElementById('as-tbody').innerHTML = rows.map(r => `<tr>
+      <td>${_asDomainCell(r)}</td>
+      <td style="font-family:var(--font-mono);font-size:.75rem">${_asWhereCell(r)}</td>
+      <td style="font-family:var(--font-mono);font-size:.78rem">${esc(r.algorithm)}</td>
+      <td style="font-size:.76rem;color:var(--muted)">${esc(r.context)}</td>
+      <td>${esc(r.direct_use)}</td>
+      <td>${esc(r.nist_quantum_level)}</td>
+      <td style="font-size:.74rem;color:var(--muted)">${esc((r.assessed_at || '').slice(0, 10))}</td>
+    </tr>`).join('');
+    document.getElementById('as-table').style.display = rows.length ? '' : 'none';
+    _asShown = { orgId, params };
+    document.getElementById('as-btn-csv').disabled = !rows.length;
+    _asStatus(rows.length
+      ? `${d.total_rows} match(es) on ${doms.size} domain(s) for ${d.query.join(', ')}` +
+        (d.exact ? ' (exact)' : '') +
+        (d.truncated ? ` — showing the first ${rows.length}; the CSV has all rows.` : '.')
+      : `No match for ${d.query.join(', ')}${d.exact ? ' (exact)' : ''} in ${d.org.name}.`);
+  } catch (e) {
+    if (token === _asToken) _asStatus(`Search failed: ${e.message}`, true);
+  }
+}
+
+function asExportCsv() {
+  if (!_asShown || !_asShown.params) return;
+  const p = new URLSearchParams(_asShown.params);
+  p.set('format', 'csv');
+  window.location = `/app/api/organisations/${encodeURIComponent(_asShown.orgId)}/algorithms?${p}`;
 }
 
 </script>

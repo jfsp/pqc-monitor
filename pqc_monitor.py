@@ -470,6 +470,23 @@ def export_cmd(ctx, fmt, run_id, output):
         click.echo(content, nl=False)
 
 
+def _resolve_org(db, org_ref) -> dict:
+    """Organisation by id or exact name (case-insensitive); exits 1 if not unique."""
+    org = db.get_organisation(int(org_ref)) if str(org_ref).isdigit() else None
+    if org is None:
+        matches = [o for o in db.get_organisations()
+                   if (o.get("name") or "").strip().lower() == str(org_ref).strip().lower()]
+        if len(matches) > 1:
+            click.echo(f"❌ {len(matches)} organisations are named '{org_ref}'; "
+                       f"use the id: " + ", ".join(f"#{o['id']}" for o in matches), err=True)
+            raise SystemExit(1)
+        org = matches[0] if matches else None
+    if org is None:
+        click.echo(f"❌ Organisation '{org_ref}' not found.", err=True)
+        raise SystemExit(1)
+    return org
+
+
 @cli.command("cbom")
 @click.option("--org", "org_ref", required=True,
               help="Organisation id, or its exact name (case-insensitive)")
@@ -499,19 +516,7 @@ def cbom_cmd(ctx, org_ref, spec, no_findings, no_ct, no_notls, output):
     sys.path.insert(0, ROOT)
     from reports.cbom import generate_org_cbom, dumps, cbom_filename
 
-    org = db.get_organisation(int(org_ref)) if str(org_ref).isdigit() else None
-    if org is None:
-        matches = [o for o in db.get_organisations()
-                   if (o.get("name") or "").strip().lower() == str(org_ref).strip().lower()]
-        if len(matches) > 1:
-            click.echo(f"❌ {len(matches)} organisations are named '{org_ref}'; "
-                       f"use the id: " + ", ".join(f"#{o['id']}" for o in matches), err=True)
-            raise SystemExit(1)
-        org = matches[0] if matches else None
-    if org is None:
-        click.echo(f"❌ Organisation '{org_ref}' not found.", err=True)
-        raise SystemExit(1)
-
+    org = _resolve_org(db, org_ref)
     domains = db.get_org_domains(org["id"])
     bom = generate_org_cbom(db, org, domains, spec=spec,
                             include_findings=not no_findings,
@@ -528,6 +533,76 @@ def cbom_cmd(ctx, org_ref, spec, no_findings, no_ct, no_notls, output):
     click.echo(f"✅ CBOM (CycloneDX {spec}) for '{org['name']}': "
                f"{len(domains)} domains, {len(bom.get('components', []))} "
                f"crypto components, {len(bom.get('services', []))} services → {path}")
+
+
+@cli.command("algo-search")
+@click.option("--match", "-m", "terms", multiple=True, required=True,
+              help="Algorithm name fragment or dotted OID, case-insensitive. "
+                   "Repeat or comma-separate (max 10).")
+@click.option("--exact", is_flag=True,
+              help="Match whole algorithm names instead of name fragments")
+@click.option("--org", "org_refs", multiple=True,
+              help="Organisation id or exact name (repeatable)")
+@click.option("--all-orgs", is_flag=True,
+              help="Search every organisation, one at a time")
+@click.option("--no-ct", is_flag=True,
+              help="Leave out certificates found only in CT logs")
+@click.option("--output", "-o", default=None,
+              help="CSV file (default: algo-search-<date>.csv; '-' for stdout)")
+@click.pass_context
+def algo_search_cmd(ctx, terms, exact, org_refs, all_orgs, no_ct, output):
+    """List the services of one or more organisations that use an algorithm (CSV).
+
+    Searches each organisation's CBOM (the same data as `cbom`): offered key-
+    exchange groups, cipher-suite algorithms, certificate keys and signatures
+    (server, chain, CT log). See docs/CBOM-algorithm-search.md.
+
+    Examples:
+      pqc_monitor.py algo-search --org 12 -m RSA -m SHA-1
+      pqc_monitor.py algo-search --all-orgs -m 1.2.840.10045.3.1.7 -o p256.csv
+      pqc_monitor.py algo-search --org "Banco Ejemplo" -m x25519 --exact -o -
+    """
+    sys.path.insert(0, ROOT)
+    from reports.algo_search import (AlgorithmMatcher, search_org, rows_to_csv,
+                                     csv_filename)
+    if bool(org_refs) == bool(all_orgs):
+        click.echo("❌ Give either --org (one or more) or --all-orgs.", err=True)
+        raise SystemExit(2)
+    try:
+        matcher = AlgorithmMatcher(terms, exact=exact)
+    except ValueError as e:
+        click.echo(f"❌ {e}", err=True)
+        raise SystemExit(2)
+
+    cfg = ctx.obj["config"]
+    db  = Database(cfg.get("db_path", "data/pqc_monitor.db"))
+    orgs = (sorted(db.get_organisations(), key=lambda o: o["id"]) if all_orgs
+            else [_resolve_org(db, r) for r in org_refs])
+
+    import os as _os
+    path = None if output == "-" else (output or csv_filename())
+    if path:
+        _os.makedirs(_os.path.dirname(_os.path.abspath(path)), exist_ok=True)
+    fh = open(path, "w", encoding="utf-8", newline="") if path else sys.stdout
+    n_rows, hit_orgs, hit_domains = 0, 0, set()
+    try:
+        fh.write(rows_to_csv([], header=True))
+        for org in orgs:
+            res = search_org(db, org, db.get_org_domains(org["id"]), matcher,
+                             include_ct=not no_ct)
+            rows = res["rows"]
+            if rows:
+                fh.write(rows_to_csv(rows, header=False))
+                hit_orgs += 1
+                hit_domains.update((org["id"], r["domain"]) for r in rows)
+                n_rows += len(rows)
+    finally:
+        if path:
+            fh.close()
+    click.echo(f"✅ {', '.join(matcher.terms)}{' (exact)' if exact else ''}: "
+               f"{n_rows} rows, {len(hit_domains)} domains in {hit_orgs} of "
+               f"{len(orgs)} organisations" + (f" → {path}" if path else ""),
+               err=not path)
 
 
 @cli.command("report")

@@ -1104,7 +1104,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW)
-├── tests/                  # 767 tests (597 at v1.12.0 + 170 since);
+├── tests/                  # 775 tests (597 at v1.12.0 + 178 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -1860,6 +1860,25 @@ pre-certificate and Cert Spotter the certificate. Cert Spotter also reports
 rows. Domains not queried again keep them.
 Tests: `tests/test_ct_providers.py`, `tests/test_ct.py`.
 
+**Final PQC OIDs (delta 30).** `ct_monitor` only had draft and OQS OIDs, so a
+certificate with the standard ML-DSA OID counted as classical.
+`scanner/cert_fields.py` is now the one table for X.509 algorithm OIDs:
+
+| Algorithm | OIDs | Source |
+|-----------|------|--------|
+| ML-DSA | 2.16.840.1.101.3.4.3.17–19 | RFC 9881 |
+| SLH-DSA / HashSLH-DSA | …3.4.3.20–31 / …3.4.3.35–46 | RFC 9909 |
+| ML-KEM (keys) | 2.16.840.1.101.3.4.4.1–3 | RFC 9935 |
+| HSS/LMS, XMSS, XMSS^MT | 1.2.840.113549.1.9.16.3.17, 1.3.6.1.5.5.7.6.34, .35 | RFC 9802 |
+| Composite ML-DSA | 1.3.6.1.5.5.7.6.37–54 | RFC 10073 |
+
+- HashML-DSA is left out on purpose: RFC 9881 §8.3 does not allow it in PKIX
+  certificates.
+- Draft OIDs stay in `ct_monitor` to recognise pilots. Falcon (FN-DSA) has no final
+  OID here: add it when its standard and the X.509 profile are published.
+- Stored CT rows keep their old classification until the domain is queried again.
+- Tests: `tests/test_pqc_oids.py`.
+
 ---
 
 ## 9. Critical Implementation Notes
@@ -2299,7 +2318,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **767 tests** (597 at v1.12.0 + 170 added since). All pass
+Current suite: **775 tests** (597 at v1.12.0 + 178 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

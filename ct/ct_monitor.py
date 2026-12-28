@@ -31,24 +31,23 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from ct.providers import CTError, normalise_domain, search
+from scanner.cert_fields import (ML_KEM_OID_NAMES, PQC_SIG_OID_NAMES, key_info,
+                                 signature_name)
 
 logger = logging.getLogger(__name__)
 
 # ── Known PQC OID registry ────────────────────────────────────────────────────
-# Sources:
-#   IETF draft-ietf-lamps-dilithium-certificates
-#   IETF draft-ietf-lamps-kyber-certificates (informational; KEM not in X.509 sig)
-#   NIST FIPS 203/204/205 OID assignments (pending formal registry)
-#   Open Quantum Safe project interim OIDs (1.3.9999.x)
+# Final OIDs (RFC 9881 ML-DSA, 9909 SLH-DSA, 9935 ML-KEM, 9802 HSS/LMS and XMSS,
+# 10073 composite ML-DSA) come from scanner/cert_fields.py. The ones listed here
+# are the OIDs of drafts and test deployments, kept to recognise pilot certificates.
 
 PQC_SIGNATURE_OIDS: dict[str, str] = {
-    # ML-DSA (CRYSTALS-Dilithium) — FIPS 204
-    # draft-ietf-lamps-dilithium-certificates-04
+    **PQC_SIG_OID_NAMES,
+    # ML-DSA, early drafts
     "1.3.6.1.4.1.2.267.12.4.4":  "ML-DSA-44",
     "1.3.6.1.4.1.2.267.12.6.5":  "ML-DSA-65",
     "1.3.6.1.4.1.2.267.12.8.7":  "ML-DSA-87",
-    # SLH-DSA (SPHINCS+) — FIPS 205
-    # draft-ietf-lamps-x509-slhdsa
+    # SLH-DSA, Open Quantum Safe interim OIDs
     "1.3.9999.6.4.13": "SLH-DSA-SHA2-128s",
     "1.3.9999.6.4.16": "SLH-DSA-SHA2-128f",
     "1.3.9999.6.5.10": "SLH-DSA-SHA2-192s",
@@ -66,10 +65,9 @@ PQC_SIGNATURE_OIDS: dict[str, str] = {
     "1.3.9999.3.9":  "Falcon-1024",
     "1.3.9999.3.11": "Falcon-padded-512",
     "1.3.9999.3.12": "Falcon-padded-1024",
-    # XMSS / LMS (stateful; RFC 8391, RFC 8708)
+    # XMSS, BSI OIDs
     "0.4.0.127.0.15.1.1.13.0": "XMSS",
     "0.4.0.127.0.15.1.1.13.1": "XMSSMT",
-    "1.2.840.113549.1.9.16.3.17": "LMS",
     # Hybrid: classical + PQC composite (draft-ounsworth-pq-composite-sigs)
     "2.16.840.1.114027.80.8.1.1":  "Composite-ML-DSA-44-RSA2048-PSS",
     "2.16.840.1.114027.80.8.1.2":  "Composite-ML-DSA-44-RSA2048-PKCS15",
@@ -88,11 +86,13 @@ PQC_SIGNATURE_OIDS: dict[str, str] = {
 
 # Public key OIDs (for SPKI inspection)
 PQC_PUBKEY_OIDS: dict[str, str] = {
-    # ML-KEM — FIPS 203 (KEM; used in TLS, not in X.509 sig itself)
+    **PQC_SIG_OID_NAMES,        # same OID for the key and the signature
+    **ML_KEM_OID_NAMES,
+    # ML-KEM, draft OIDs
     "1.3.6.1.4.1.22554.5.6.1": "ML-KEM-512",
     "1.3.6.1.4.1.22554.5.6.2": "ML-KEM-768",
     "1.3.6.1.4.1.22554.5.6.3": "ML-KEM-1024",
-    # ML-DSA public keys
+    # ML-DSA public keys, early drafts
     "1.3.6.1.4.1.2.267.12.4.4": "ML-DSA-44",
     "1.3.6.1.4.1.2.267.12.6.5": "ML-DSA-65",
     "1.3.6.1.4.1.2.267.12.8.7": "ML-DSA-87",
@@ -262,36 +262,11 @@ def _facts_from_meta(i: dict) -> Optional[dict]:
 
 def _resolve_sig_name(cert, oid: str) -> str:
     """Human-readable signature algorithm name."""
-    # Check PQC registry first
-    if oid in PQC_SIGNATURE_OIDS:
-        return PQC_SIGNATURE_OIDS[oid]
-
-    # Fall back to classical name mapping
-    _classical = {
-        "1.2.840.113549.1.1.5":  "sha1WithRSAEncryption",
-        "1.2.840.113549.1.1.11": "sha256WithRSAEncryption",
-        "1.2.840.113549.1.1.12": "sha384WithRSAEncryption",
-        "1.2.840.113549.1.1.13": "sha512WithRSAEncryption",
-        "1.2.840.10045.4.3.2":   "ecdsa-with-SHA256",
-        "1.2.840.10045.4.3.3":   "ecdsa-with-SHA384",
-        "1.2.840.10045.4.3.4":   "ecdsa-with-SHA512",
-        "1.3.101.112":           "Ed25519",
-        "1.3.101.113":           "Ed448",
-    }
-    if oid in _classical:
-        return _classical[oid]
-
-    # Try the cryptography library name
-    try:
-        h = cert.signature_hash_algorithm
-        return h.name.upper() if h else oid
-    except Exception:
-        return oid
+    return PQC_SIGNATURE_OIDS.get(oid) or signature_name(cert)
 
 
 def _inspect_pubkey(cert) -> tuple[str, str, int]:
     """(SPKI algorithm OID, name, key size) of the certificate's public key."""
-    from scanner.cert_fields import key_info
     # Keys the installed cryptography package cannot load are named from the OID.
     name, bits, curve = key_info(cert)
     if curve:

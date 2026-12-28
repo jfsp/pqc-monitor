@@ -751,20 +751,20 @@ footer {
         <table class="domain-table">
           <thead><tr><th>OID</th><th>Algorithm</th><th>Type</th><th>Standard</th></tr></thead>
           <tbody>
-            <tr><td style="font-family:var(--font-mono);font-size:.72rem">1.3.6.1.4.1.2.267.12.4.4</td><td>ML-DSA-44</td><td>Signature</td><td>FIPS 204</td></tr>
-            <tr><td style="font-family:var(--font-mono);font-size:.72rem">1.3.6.1.4.1.2.267.12.6.5</td><td>ML-DSA-65</td><td>Signature</td><td>FIPS 204</td></tr>
-            <tr><td style="font-family:var(--font-mono);font-size:.72rem">1.3.6.1.4.1.2.267.12.8.7</td><td>ML-DSA-87</td><td>Signature</td><td>FIPS 204</td></tr>
-            <tr><td style="font-family:var(--font-mono);font-size:.72rem">1.3.6.1.4.1.22554.5.6.2</td><td>ML-KEM-768</td><td>KEM / SPKI</td><td>FIPS 203</td></tr>
-            <tr><td style="font-family:var(--font-mono);font-size:.72rem">1.3.9999.3.6</td><td>Falcon-512</td><td>Signature</td><td>NIST Round 3</td></tr>
-            <tr><td style="font-family:var(--font-mono);font-size:.72rem">1.3.9999.3.9</td><td>Falcon-1024</td><td>Signature</td><td>NIST Round 3</td></tr>
-            <tr><td style="font-family:var(--font-mono);font-size:.72rem">1.3.9999.6.4.13</td><td>SLH-DSA-SHA2-128s</td><td>Signature</td><td>FIPS 205</td></tr>
-            <tr><td style="font-family:var(--font-mono);font-size:.72rem">2.16.840.1.114027.80.8.1.x</td><td>Composite-ML-DSA-*</td><td>Hybrid Sig</td><td>draft-ounsworth</td></tr>
+            <tr><td style="font-family:var(--font-mono);font-size:.72rem">2.16.840.1.101.3.4.3.17 – .19</td><td>ML-DSA-44 / 65 / 87</td><td>Signature</td><td>FIPS 204, RFC 9881</td></tr>
+            <tr><td style="font-family:var(--font-mono);font-size:.72rem">2.16.840.1.101.3.4.3.20 – .31</td><td>SLH-DSA (12 parameter sets)</td><td>Signature</td><td>FIPS 205, RFC 9909</td></tr>
+            <tr><td style="font-family:var(--font-mono);font-size:.72rem">2.16.840.1.101.3.4.3.35 – .46</td><td>HashSLH-DSA (12 parameter sets)</td><td>Signature</td><td>FIPS 205, RFC 9909</td></tr>
+            <tr><td style="font-family:var(--font-mono);font-size:.72rem">1.3.6.1.5.5.7.6.37 – .54</td><td>Composite ML-DSA (18 combinations)</td><td>Hybrid Sig</td><td>RFC 10073</td></tr>
+            <tr><td style="font-family:var(--font-mono);font-size:.72rem">1.2.840.113549.1.9.16.3.17</td><td>HSS/LMS</td><td>Signature (stateful)</td><td>SP 800-208, RFC 9802</td></tr>
+            <tr><td style="font-family:var(--font-mono);font-size:.72rem">1.3.6.1.5.5.7.6.34 / .35</td><td>XMSS / XMSS^MT</td><td>Signature (stateful)</td><td>SP 800-208, RFC 9802</td></tr>
+            <tr><td style="font-family:var(--font-mono);font-size:.72rem">2.16.840.1.101.3.4.4.1 – .3</td><td>ML-KEM-512 / 768 / 1024</td><td>KEM / SPKI</td><td>FIPS 203, RFC 9935</td></tr>
+            <tr><td style="font-family:var(--font-mono);font-size:.72rem">1.3.6.1.4.1.2.267.12.x, 1.3.6.1.4.1.22554.5.6.x, 1.3.9999.x, 2.16.840.1.114027.80.8.1.x</td><td>ML-DSA, ML-KEM, SLH-DSA, Falcon and composite test OIDs</td><td>Pilot</td><td>Drafts, Open Quantum Safe</td></tr>
           </tbody>
         </table>
         <div style="padding:1rem;color:var(--muted);font-size:0.75rem">
-          OID assignments are from IETF drafts and NIST FIPS 203/204/205. Experimental
-          OID prefix 1.3.9999.* is used in pre-standard deployments. Registry is updated
-          as standards are finalised — see <code>ct/ct_monitor.py</code>.
+          Final OIDs from the NIST and IETF standards. A certificate with a draft or
+          test OID is a pilot, not a production rollout.
+          See <code>scanner/cert_fields.py</code> and <code>ct/ct_monitor.py</code>.
         </div>
       </div>
     </div>

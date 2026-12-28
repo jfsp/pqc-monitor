@@ -106,6 +106,11 @@ This project uses [Semantic Versioning](https://semver.org/).
   lists the domains not scanned and names `scanning.allow_private_addresses`.
 
 ### Fixed
+- **Certificates with the final PQC OIDs were classified as classical.** The CT
+  Monitor only knew draft and test OIDs. It now recognises ML-DSA (RFC 9881),
+  SLH-DSA and HashSLH-DSA (RFC 9909), ML-KEM (RFC 9935), HSS/LMS and XMSS (RFC 9802)
+  and composite ML-DSA (RFC 10073). Scans and the CBOM use the same table; the CBOM
+  describes a composite key as such, not as plain ML-DSA.
 - **CT Monitor reported "0 PQC certificates" when crt.sh had failed.** Errors were
   logged at debug level only and shown as an empty result, in the page, the
   command and the DNS enumeration. Each domain now shows its total, source and

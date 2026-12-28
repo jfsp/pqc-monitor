@@ -52,6 +52,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Iterable, Optional
 
+from scanner.cert_fields import COMPOSITE_OID_NAMES, PQC_SIG_OID_NAMES
+
 SPEC_VERSIONS = ("1.6", "1.7")
 DEFAULT_SPEC = "1.6"
 MEDIA_TYPE = "application/vnd.cyclonedx+json"
@@ -428,6 +430,12 @@ for _i, _p in enumerate(("SHA2-128s", "SHA2-128f", "SHA2-192s", "SHA2-192f",
                          "SHA2-256s", "SHA2-256f", "SHAKE-128s", "SHAKE-128f",
                          "SHAKE-192s", "SHAKE-192f", "SHAKE-256s", "SHAKE-256f")):
     _SIG_OIDS[f"2.16.840.1.101.3.4.3.{20 + _i}"] = (f"SLH-DSA-{_p}", "slhdsa", "")
+_SIG_OIDS.update({oid: (name, "slhdsa", "") for oid, name in PQC_SIG_OID_NAMES.items()
+                  if name.startswith("HashSLH-DSA")})
+_SIG_OIDS.update({oid: (name, "stateful", "") for oid, name in PQC_SIG_OID_NAMES.items()
+                  if name.startswith(("HSS", "XMSS"))})
+_SIG_OIDS.update({oid: (name, "composite", "")
+                  for oid, name in COMPOSITE_OID_NAMES.items()})
 
 _SIG_NAMES = {   # names written by tls_probe / chain_validator / ct_monitor
     "md5withrsaencryption": "1.2.840.113549.1.1.4",
@@ -447,7 +455,7 @@ _SIG_NAMES = {   # names written by tls_probe / chain_validator / ct_monitor
     "ml-dsa-87": "2.16.840.1.101.3.4.3.19",
 }
 _SIG_NAMES.update({name.lower(): oid for oid, (name, kind, _h) in _SIG_OIDS.items()
-                   if kind == "slhdsa"})       # "SLH-DSA-SHA2-128s" (cert_fields)
+                   if kind in ("slhdsa", "stateful", "composite")})   # cert_fields names
 
 _ML_LEVELS = {512: (128, 1), 768: (192, 3), 1024: (256, 5)}
 _MLDSA_LEVELS = {"44": (128, 2), "65": (192, 3), "87": (256, 5)}
@@ -701,6 +709,15 @@ def signature_spec(sig: str, hash_alg: str = "", sig_oid: str = "") -> Optional[
         return _spec(stem, "signature", family="SLH-DSA",
                      functions=["keygen", "sign", "verify"], classical=size,
                      nistq=_NISTQ_BY_KEY[size], oid=oid)
+    if kind == "stateful":          # the parameter set is in the key, not in the OID
+        return _spec(stem, "signature", functions=["keygen", "sign", "verify"], oid=oid)
+    if kind == "composite":
+        # Level of the ML-DSA part (as for hybrid groups); RFC 10073.
+        param = stem.split("-")[3]
+        ml = signature_spec(f"ML-DSA-{param}")
+        return _spec(stem, "signature", functions=["keygen", "sign", "verify"],
+                     classical=ml["classical"], nistq=ml["nistq"], oid=oid, deps=[ml],
+                     props=[("hybrid", "true")])
     return None
 
 
@@ -736,6 +753,13 @@ def key_algorithm_spec(key_type: str, bits: int, curve: str = "") -> Optional[di
                      oid=coid, props=props)
     if ku in ("ED25519", "ED448"):
         return signature_spec("Ed25519" if ku == "ED25519" else "Ed448")
+    # Composite, SLH-DSA, HSS/LMS and XMSS keys have the name of the signature.
+    if _SIG_OIDS.get(_SIG_NAMES.get(kt.lower()), ("", ""))[1] in (
+            "composite", "slhdsa", "stateful"):
+        return signature_spec(kt)
+    m = re.fullmatch(r"ML-KEM-(512|768|1024)", kt, re.I)
+    if m:
+        return mlkem_spec(int(m.group(1)))
     m = re.search(r"ML-?DSA-?(44|65|87)", kt, re.I)
     if m:
         return signature_spec(f"ML-DSA-{m.group(1)}")

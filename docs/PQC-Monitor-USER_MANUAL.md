@@ -322,11 +322,11 @@ Algorithms, Issuers.
 **PQC & Hybrid Certificates Detected:** Domain, Subject CN, Issuer, Signature Algorithm, PQC
 Algorithms, Type, Not Before, Expiry.
 
-**PQC OID Registry:** the OIDs the tool watches, with algorithm, type and standard — ML-DSA-44/65/87
-(FIPS 204), ML-KEM-768 (FIPS 203), Falcon-512/1024 (NIST Round 3), SLH-DSA-SHA2-128s (FIPS 205),
-and Composite-ML-DSA (draft-ounsworth). The `1.3.9999.*` prefix is experimental and used in
-pre-standard deployments, so hits there indicate a test or pilot certificate rather than a
-production PQC rollout.
+**PQC OID Registry:** the OIDs the tool recognises, with algorithm, type and standard: ML-DSA
+(FIPS 204, RFC 9881), SLH-DSA (FIPS 205, RFC 9909), ML-KEM (FIPS 203, RFC 9935), HSS/LMS and XMSS
+(SP 800-208, RFC 9802) and composite ML-DSA (RFC 10073, shown as hybrid). OIDs of drafts and of the Open
+Quantum Safe project (`1.3.9999.*`) are also recognised; a hit there indicates a test or pilot
+certificate rather than a production PQC rollout.
 
 A row with **Query failed** means that no source answered: it says nothing about the certificates of
 the domain, and the KPI cards keep the last successful result. A ⚠ next to the total means that the

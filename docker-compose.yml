@@ -23,6 +23,8 @@ services:
     environment:
       - SHODAN_API_KEY=${SHODAN_API_KEY:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - PQC_CERTSPOTTER_KEY=${PQC_CERTSPOTTER_KEY:-}
+      - PQC_CTLOGS_KEY=${PQC_CTLOGS_KEY:-}
       - PYTHONUNBUFFERED=1
       - PQC_SECRET_KEY=${PQC_SECRET_KEY:?set a random session key}
       - PQC_ADMIN_PASSWORD=${PQC_ADMIN_PASSWORD:-}

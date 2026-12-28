@@ -68,7 +68,24 @@ dns_enumeration:
   # Can also be set via the PQC_DNSDUMPSTER_KEY environment variable.
   dnsdumpster_api_key: ""
   use_wordlist: true          # built-in 120-prefix brute-force
-  use_ct: true                # crt.sh Certificate Transparency harvest
+  use_ct: true                # subdomain names from CT logs (see "ct" below)
+
+ct:
+  # Certificate Transparency search: CT Monitor and subdomain discovery.
+  # Tried in this order; the next one is used only when one fails.
+  #   certspotter  SSLMate Cert Spotter. Free tier: 10 full-domain queries per
+  #                hour. A key is requested for production use:
+  #                https://sslmate.com/signup?for=ct_search_api
+  #   crtsh        crt.sh. No key; often unavailable, one download per certificate.
+  #   ctlogs       ctlogs.dev. Off by default: read https://ctlogs.dev/terms first.
+  #                Free use is non-commercial only and needs a visible link to the
+  #                site (the dashboard shows it); commercial use needs a paid key.
+  providers: [certspotter, crtsh]
+  # Preferred: PQC_CERTSPOTTER_KEY / PQC_CTLOGS_KEY in the environment (they
+  # override these values).
+  certspotter_api_key: ""
+  ctlogs_api_key: ""
+  max_certs: 500              # per domain
 
 ssllabs:
   # Qualys SSL Labs API v4 integration (grade shown in domain detail;

@@ -739,6 +739,7 @@ def api_dns_enumerate():
                 use_ct=use_ct,
                 use_dnsdumpster=use_dd,
                 dnsdumpster_api_key=dd_key,
+                ct_config=current_app.config.get("CT_CONFIG"),
             )
             results[domain] = enum_result.to_dict()
             if run_id:
@@ -818,7 +819,8 @@ def api_save_domains():
         enum_summary: dict = {}
         for domain in domains:
             try:
-                enum_result = enumerate_domain(domain)
+                enum_result = enumerate_domain(
+                    domain, ct_config=current_app.config.get("CT_CONFIG"))
                 if run_id:
                     db.save_domain_extra(run_id, domain, "dns_enum",
                                          enum_result.to_dict())
@@ -880,25 +882,43 @@ def api_ct_timeline():
     return jsonify(_db().get_ct_timeline(domains=_visible_domains(current_user())))
 
 
+# The worker is busy while the CT providers answer: stay below the Gunicorn and
+# proxy timeouts (120 s). The CLI has no time limit.
+CT_WEB_BUDGET_SECS = 80
+CT_WEB_MAX_DOMAINS = 20
+
+
 @app_bp.route("/api/ct/monitor", methods=["POST"])
 @require_auth
 def api_ct_monitor():
     if not current_user().can("ct.run"):
         return jsonify({"error": "forbidden"}), 403
-    data      = request.get_json() or {}
-    domains   = data.get("domains", [])
-    fetch_pem = data.get("fetch_pem", False)
-    max_certs = int(data.get("max_certs", 100))
-    if not domains:
+    data    = request.get_json()
+    domains = data.get("domains") if isinstance(data, dict) else None
+    if not domains or not isinstance(domains, list):
         return jsonify({"error": "domains list required"}), 400
     from ct.ct_monitor import monitor_domains
+    from ct.providers import normalise_domain
+    names = list(dict.fromkeys(normalise_domain(d) for d in domains))
+    if "" in names:
+        bad = [str(d)[:80] for d in domains if not normalise_domain(d)]
+        return jsonify({"error": "Not a valid domain name: " + ", ".join(bad[:5])}), 400
+    if len(names) > CT_WEB_MAX_DOMAINS:
+        return jsonify({"error": f"At most {CT_WEB_MAX_DOMAINS} domains per run; "
+                                 "use the ct-monitor command for more"}), 400
     db = _db()
-    summaries = monitor_domains(domains, fetch_pem=fetch_pem,
-                                max_certs_per_domain=max_certs)
+    summaries = monitor_domains(names, current_app.config.get("CT_CONFIG"),
+                                budget_secs=CT_WEB_BUDGET_SECS)
     for s in summaries:
         db.save_ct_summary(s.to_dict())
     return jsonify({
         "domains_processed":  len(summaries),
+        "domains_failed":     sum(1 for s in summaries if s.error),
+        "results": [{
+            "domain": s.domain, "source": s.source, "error": s.error, "note": s.note,
+            "total_certs": s.total_certs_found, "inspected_certs": s.inspected_certs,
+            "pqc_certs": s.pqc_certs_found, "hybrid_certs": s.hybrid_certs_found,
+        } for s in summaries],
         "pqc_certs_found":    sum(s.pqc_certs_found for s in summaries),
         "hybrid_certs_found": sum(s.hybrid_certs_found for s in summaries),
     })

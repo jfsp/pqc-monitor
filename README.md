@@ -111,7 +111,8 @@ pqc-monitor/
 │   └── shodan_client.py        # Optional Shodan API wrapper
 │
 ├── ct/
-│   └── ct_monitor.py           # Certificate Transparency log monitor
+│   ├── ct_monitor.py           # Certificate Transparency log monitor
+│   └── providers.py            # CT search: Cert Spotter, crt.sh, ctlogs.dev
 │
 ├── roadmap/
 │   └── generator.py            # PQC migration roadmap generator
@@ -400,9 +401,24 @@ Environment variables override config file values:
 | `ANTHROPIC_API_KEY` | `ai.anthropic_api_key` |
 | `PQC_MAIL_PASSWORD` | `mail.relay_password` (preferred; never commit to yaml) |
 | `PQC_SSLLABS_EMAIL` | `ssllabs.email` |
+| `PQC_CERTSPOTTER_KEY` | `ct.certspotter_api_key` |
+| `PQC_CTLOGS_KEY` | `ct.ctlogs_api_key` |
 | `PQC_AUDIT_RETENTION_MONTHS` | `audit.retention_months` |
 | `PQC_CLIENT_IP_HEADER` | `dashboard.client_ip_header` |
 | `PQC_TRUSTED_PROXIES` | `dashboard.trusted_proxies` (comma-separated CIDRs) |
+
+### Certificate Transparency sources
+
+The CT Monitor and the CT subdomain discovery try the providers in `ct.providers`
+in order and use the next one only when one fails.
+
+| Provider | Default | Notes |
+|----------|---------|-------|
+| `certspotter` | 1st | [SSLMate Cert Spotter](https://sslmate.com/ct_search_api/). Free tier: 10 full-domain queries per hour. SSLMate asks for a (free) API key in production |
+| `crtsh` | fallback | [crt.sh](https://crt.sh/). No key; often unavailable, and one download per certificate |
+| `ctlogs` | off | [ctlogs.dev](https://ctlogs.dev). **Read its [terms](https://ctlogs.dev/terms) before enabling it**: free use is non-commercial only and needs a visible link to the site (shown by the dashboard), commercial use needs a paid key, and redistribution is restricted |
+
+Quotas and terms as of December 2026; check them with each provider.
 
 ---
 
@@ -533,7 +549,7 @@ python3 pqc_monitor.py scan --domains domains.txt --sector finance --region Spai
 python3 pqc_monitor.py roadmap --format text
 python3 pqc_monitor.py export --format csv -o results.csv
 python3 pqc_monitor.py cbom --org "Banco Ejemplo" --spec 1.6 -o banco.cdx.json
-python3 pqc_monitor.py ct-monitor --domain example.com --fetch-pem
+python3 pqc_monitor.py ct-monitor --domain example.com
 ```
 
 ---
@@ -643,7 +659,7 @@ sudo -u pqcmonitor /opt/pqc-monitor/.venv/bin/python3 \
     -m unittest discover -s /opt/pqc-monitor/tests -p 'test_*.py'
 ```
 
-743 tests covering: scoring engine, database layer, guidelines JSON, scanner
+767 tests covering: scoring engine, database layer, guidelines JSON, scanner
 modules, CDN detection, certificate chain validation, cipher enumeration,
 STARTTLS/MX handling, SSL Labs client and sweep, scheduler, DNS status of
 no-TLS domains, trends, CT monitor, roadmap generator, CBOM export,

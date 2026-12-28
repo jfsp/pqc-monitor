@@ -1593,7 +1593,8 @@ def build_cbom(data: dict, *, spec: str = DEFAULT_SPEC, include_findings: bool =
                     continue
                 c = _norm_ct_cert(row, domain)
                 key = c.get("fp") or (c.get("ct_id"), domain)
-                loc = f"https://crt.sh/?id={c['ct_id']}" if c.get("ct_id") else ""
+                loc = (f"https://crt.sh/?id={c['ct_id']}" if c.get("ct_id") else
+                       f"https://crt.sh/?q={c['fp']}" if c.get("fp") else "")
                 ref = b.certificate(c, location=loc, label="CT log entry",
                                     role="ct-logged", source="ct-log")
                 if ref and key not in seen_ct:

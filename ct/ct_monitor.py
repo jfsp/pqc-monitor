@@ -1,23 +1,21 @@
 #!/usr/bin/env python3
 """
 PQC-Monitor: Certificate Transparency Monitor
-Queries the crt.sh CT aggregator to detect when PQC-enabled certificates
-are issued for monitored domains — without any active scanning.
+Finds the certificates issued for monitored domains in Certificate Transparency
+logs and classifies them for PQC usage, without any active scanning.
 
 Detection strategy
 ──────────────────
-1. Fetch all unexpired certificates for a domain from crt.sh JSON API.
-2. For each certificate retrieve the full DER via crt.sh/id/<id>.pem.
-3. Inspect:
-   a. Subject Public Key Info OID  — detects PQC public keys (ML-DSA, SLH-DSA,
-      Falcon, XMSS …) as they gain X.509 OID assignments.
+1. Search the unexpired certificates of a domain and its subdomains
+   (ct/providers.py: Cert Spotter, crt.sh, ctlogs.dev).
+2. Parse each DER certificate and inspect:
+   a. Subject Public Key Info OID  — detects PQC public keys.
    b. Signature algorithm OID      — detects hybrid or pure PQC signatures.
    c. Subject Alternative Names    — collects subdomain coverage.
    d. Issuer                       — identifies which CA is issuing PQC certs.
-4. Store results in the `ct_certificates` table; emit structured findings.
+3. Store results in the `ct_certificates` table; emit structured findings.
 
-crt.sh is a free public service operated by Sectigo.  Rate-limit: max one
-request per second, batch size ≤ 100 certs per domain query.
+A failed query sets CTSummary.error. A domain without certificates does not.
 
 SPDX-License-Identifier: GPL-3.0-or-later
 Copyright (C) 2024 PQC-Monitor Contributors
@@ -26,23 +24,15 @@ AI-assisted development: portions generated with Claude (Anthropic)
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import time
 from dataclasses import dataclass, asdict, field
 from datetime import datetime, timezone
 from typing import Optional
 
-import requests
+from ct.providers import CTError, normalise_domain, search
 
 logger = logging.getLogger(__name__)
-
-# ── Public constants ──────────────────────────────────────────────────────────
-
-CRTSH_JSON_URL  = "https://crt.sh/?q={domain}&output=json&exclude=expired"
-CRTSH_PEM_URL   = "https://crt.sh/?d={cert_id}"
-REQUEST_TIMEOUT = 15   # seconds
-RATE_LIMIT_SECS = 1.1  # stay well within crt.sh acceptable use
 
 # ── Known PQC OID registry ────────────────────────────────────────────────────
 # Sources:
@@ -119,7 +109,7 @@ EXPERIMENTAL_PQC_OID_PREFIXES = ("1.3.9999.", "1.3.6.1.4.1.22554.")
 class CTCertificate:
     """Represents one certificate entry from CT logs."""
     # Identity
-    cert_id: int                        # crt.sh internal ID
+    cert_id: Optional[int]              # crt.sh ID; None from other providers
     sha256_fingerprint: str
     domain: str                         # queried domain
     subject_cn: str
@@ -172,132 +162,101 @@ class CTSummary:
     earliest_pqc_cert_date: Optional[str] = None
     latest_pqc_cert_date: Optional[str] = None
     certificates: list = field(default_factory=list)   # list of CTCertificate dicts
-    error: Optional[str] = None
+    error: Optional[str] = None      # the query failed; the counts mean nothing
+    source: str = ""                 # provider that answered
+    note: str = ""                   # why the answer may be incomplete
+    inspected_certs: int = 0         # certificates whose algorithms were read
 
     def to_dict(self) -> dict:
         return asdict(self)
 
 
-# ── crt.sh client ─────────────────────────────────────────────────────────────
-
-def _get(url: str, timeout: int = REQUEST_TIMEOUT) -> Optional[requests.Response]:
-    """GET with error handling; returns None on failure."""
-    try:
-        r = requests.get(url, timeout=timeout,
-                         headers={"User-Agent": "PQCMonitor/1.0 CT-research"})
-        r.raise_for_status()
-        return r
-    except requests.RequestException as e:
-        logger.debug(f"HTTP error {url}: {e}")
-        return None
-
-
-def _fetch_cert_list(domain: str) -> list[dict]:
-    """
-    Fetch the JSON list of certificates for *domain* from crt.sh.
-    Returns a list of raw dicts; empty on failure.
-    """
-    # crt.sh supports wildcard prefix search with %.domain syntax
-    url = CRTSH_JSON_URL.format(domain=f"%.{domain}")
-    r = _get(url)
-    if not r:
-        # Retry exact match
-        url = CRTSH_JSON_URL.format(domain=domain)
-        r = _get(url)
-    if not r:
-        return []
-    try:
-        data = r.json()
-        return data if isinstance(data, list) else []
-    except Exception as e:
-        logger.debug(f"JSON parse error for {domain}: {e}")
-        return []
-
-
-def _fetch_cert_pem(cert_id: int) -> Optional[bytes]:
-    """Fetch a single certificate in PEM form from crt.sh."""
-    time.sleep(RATE_LIMIT_SECS)
-    r = _get(CRTSH_PEM_URL.format(cert_id=cert_id))
-    return r.content if r else None
-
-
 # ── Certificate parsing ───────────────────────────────────────────────────────
 
-def _parse_pem_certificate(pem_bytes: bytes) -> Optional[dict]:
-    """
-    Parse a PEM certificate using the `cryptography` library.
-    Returns a dict of crypto facts, or None on failure.
-    """
+def _name_attr(name, oid) -> str:
+    attrs = name.get_attributes_for_oid(oid)
+    return str(attrs[0].value) if attrs else ""
+
+
+def _parse_certificate(der: bytes) -> Optional[dict]:
+    """Crypto facts of a DER (pre)certificate, or None when it cannot be read."""
     try:
         from cryptography import x509
-        from cryptography.hazmat.primitives.asymmetric import rsa, ec, ed25519, ed448
+        from cryptography.hazmat.primitives import hashes
         from cryptography.x509.oid import NameOID
 
-        cert = x509.load_pem_x509_certificate(pem_bytes)
-
-        # Subject / Issuer
-        def _cn(name):
-            try:
-                return name.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
-            except Exception:
-                return ""
-
-        def _org(name):
-            try:
-                return name.get_attributes_for_oid(NameOID.ORGANIZATION_NAME)[0].value
-            except Exception:
-                return ""
-
-        subject_cn = _cn(cert.subject)
-        issuer_cn  = _cn(cert.issuer)
-        issuer_org = _org(cert.issuer)
-
-        # Validity
-        now = datetime.now(timezone.utc)
-        not_before = cert.not_valid_before_utc.isoformat()
-        not_after  = cert.not_valid_after_utc.isoformat()
-        days_to_expiry = (cert.not_valid_after_utc - now).days
-
-        # Signature algorithm
-        sig_oid  = cert.signature_algorithm_oid.dotted_string
-        sig_hash = cert.signature_hash_algorithm
-        sig_name = _resolve_sig_name(cert, sig_oid)
-
-        # Public key
-        pub   = cert.public_key()
-        pk_oid, pk_name, pk_bits = _inspect_pubkey(pub)
-
-        # SANs
-        sans = []
+        cert = x509.load_der_x509_certificate(der)
+        sig_oid = cert.signature_algorithm_oid.dotted_string
+        pk_oid, pk_name, pk_bits = _inspect_pubkey(cert)
         try:
-            san_ext = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName)
-            sans = [n.value for n in san_ext.value
+            san = cert.extensions.get_extension_for_class(
+                x509.SubjectAlternativeName).value
+            sans = [str(n.value) for n in san
                     if isinstance(n, (x509.DNSName, x509.IPAddress))]
         except Exception:
-            pass
-
-        # SHA-256 fingerprint
-        fp = cert.fingerprint(cert.signature_hash_algorithm or __import__(
-            "cryptography.hazmat.primitives.hashes", fromlist=["SHA256"]
-        ).SHA256()).hex()
-
+            sans = []
         return {
-            "subject_cn":              subject_cn,
-            "issuer_cn":               issuer_cn,
-            "issuer_org":              issuer_org,
-            "not_before":              not_before,
-            "not_after":               not_after,
-            "days_to_expiry":          days_to_expiry,
-            "signature_algorithm_oid": sig_oid,
-            "signature_algorithm_name": sig_name,
-            "pubkey_algorithm_oid":    pk_oid,
-            "pubkey_algorithm_name":   pk_name,
-            "pubkey_size_bits":        pk_bits,
-            "sans":                    sans,
-            "sha256_fingerprint":      fp,
+            "subject_cn":  _name_attr(cert.subject, NameOID.COMMON_NAME),
+            "issuer_cn":   _name_attr(cert.issuer, NameOID.COMMON_NAME),
+            "issuer_org":  _name_attr(cert.issuer, NameOID.ORGANIZATION_NAME),
+            "not_before":  cert.not_valid_before_utc,
+            "not_after":   cert.not_valid_after_utc,
+            "signature_algorithm_oid":  sig_oid,
+            "signature_algorithm_name": _resolve_sig_name(cert, sig_oid),
+            "pubkey_algorithm_oid":     pk_oid,
+            "pubkey_algorithm_name":    pk_name,
+            "pubkey_size_bits":         pk_bits,
+            "sans":                     sans,
+            "sha256_fingerprint":       cert.fingerprint(hashes.SHA256()).hex(),
         }
     except Exception as e:
         logger.debug(f"Certificate parse error: {e}")
+        return None
+
+
+# Algorithm names of the Cert Spotter API → (OID, name). Only needed for Merkle
+# Tree Certificates, which have no DER form there. "mtc_proof" is an inclusion
+# proof, not a signature algorithm, so it is not classified as PQC by itself.
+_API_ALGORITHMS = {
+    "mldsa44":   ("2.16.840.1.101.3.4.3.17", "ML-DSA-44"),
+    "mldsa65":   ("2.16.840.1.101.3.4.3.18", "ML-DSA-65"),
+    "mldsa87":   ("2.16.840.1.101.3.4.3.19", "ML-DSA-87"),
+    "rsa":       ("1.2.840.113549.1.1.1", "RSA"),
+    "ecdsa":     ("1.2.840.10045.2.1", "ECDSA"),
+    "mtc_proof": ("", "Merkle Tree Certificate proof"),
+}
+_API_CURVES = {"P-256": ("secp256r1", 256), "P-384": ("secp384r1", 384),
+               "P-521": ("secp521r1", 521)}
+
+
+def _facts_from_meta(i: dict) -> Optional[dict]:
+    """Crypto facts of a Cert Spotter issuance that has no DER certificate."""
+    try:
+        when = [datetime.fromisoformat(str(i[k]).replace("Z", "+00:00"))
+                for k in ("not_before", "not_after")]
+        pub    = i.get("pubkey") or {}
+        issuer = (i.get("issuer") or {}).get("name_attrs") or {}
+        sans   = [str(n) for n in i.get("dns_names") or []]
+        sig = str(i.get("signature_alg") or "unknown")
+        key = str(pub.get("type") or "unknown")
+        sig_oid, sig_name = _API_ALGORITHMS.get(sig, ("", sig))
+        pk_oid, pk_name   = _API_ALGORITHMS.get(key, ("", key))
+        bits = int(pub.get("bit_length") or 0)
+        if pub.get("curve") in _API_CURVES:
+            curve, bits = _API_CURVES[pub["curve"]]
+            pk_name = f"ECDSA-{curve}"
+        return {
+            "subject_cn": sans[0] if sans else "",
+            "issuer_cn":  str((issuer.get("common_name") or [""])[0]),
+            "issuer_org": str((issuer.get("organization") or [""])[0]),
+            "not_before": when[0], "not_after": when[1],
+            "signature_algorithm_oid": sig_oid, "signature_algorithm_name": sig_name,
+            "pubkey_algorithm_oid": pk_oid, "pubkey_algorithm_name": pk_name,
+            "pubkey_size_bits": bits, "sans": sans,
+            "sha256_fingerprint": str(i.get("cert_sha256") or "").lower(),
+        }
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError) as e:
+        logger.debug(f"CT issuance without DER not usable: {e}")
         return None
 
 
@@ -330,24 +289,20 @@ def _resolve_sig_name(cert, oid: str) -> str:
         return oid
 
 
-def _inspect_pubkey(pub_key) -> tuple[str, str, int]:
-    """Return (oid_string, human_name, key_size_bits) for a public key."""
+def _inspect_pubkey(cert) -> tuple[str, str, int]:
+    """(SPKI algorithm OID, name, key size) of the certificate's public key."""
+    from scanner.cert_fields import key_info
+    # Keys the installed cryptography package cannot load are named from the OID.
+    name, bits, curve = key_info(cert)
+    if curve:
+        name = f"ECDSA-{curve}"
     try:
-        from cryptography.hazmat.primitives.asymmetric import rsa, ec, ed25519, ed448
-        if isinstance(pub_key, rsa.RSAPublicKey):
-            return ("1.2.840.113549.1.1.1", "RSA", pub_key.key_size)
-        if isinstance(pub_key, ec.EllipticCurvePublicKey):
-            return ("1.2.840.10045.2.1", f"ECDSA-{pub_key.curve.name}", pub_key.key_size)
-        if isinstance(pub_key, ed25519.Ed25519PublicKey):
-            return ("1.3.101.112", "Ed25519", 256)
-        if isinstance(pub_key, ed448.Ed448PublicKey):
-            return ("1.3.101.113", "Ed448", 448)
-    except Exception:
-        pass
-
-    # For PQC keys the cryptography library may not recognise the OID yet;
-    # the raw OID will have been captured from the signature algorithm instead.
-    return ("unknown", "Unknown", 0)
+        oid = cert.public_key_algorithm_oid.dotted_string   # cryptography ≥ 43
+    except AttributeError:
+        oid = {"RSA": "1.2.840.113549.1.1.1", "ECDSA": "1.2.840.10045.2.1",
+               "Ed25519": "1.3.101.112", "Ed448": "1.3.101.113",
+               }.get(name.split("-")[0], "")
+    return oid, PQC_PUBKEY_OIDS.get(oid, name), bits
 
 
 # ── PQC classification ────────────────────────────────────────────────────────
@@ -380,163 +335,92 @@ def _classify_pqc(sig_oid: str, pk_oid: str) -> tuple[bool, bool, bool, list]:
 
 # ── Main public API ───────────────────────────────────────────────────────────
 
-def monitor_domain(domain: str, fetch_pem: bool = True,
-                   max_certs: int = 200) -> CTSummary:
+def monitor_domain(domain: str, cfg: dict = None, max_certs: int = None,
+                   deadline: float = None) -> CTSummary:
     """
-    Query CT logs for *domain* and classify each certificate for PQC usage.
+    Search CT logs for *domain* and classify each certificate for PQC usage.
 
-    Parameters
-    ----------
-    domain      Target domain (e.g. "example.com")
-    fetch_pem   If True, download each certificate's PEM to inspect OIDs.
-                Set False in tests or when only the crt.sh JSON metadata
-                is needed (faster but cannot detect PQC OIDs directly).
-    max_certs   Upper bound on certificates processed per domain.
-
-    Returns
-    -------
-    CTSummary with all found certificates and aggregated findings.
+    cfg         "ct" section of the configuration (providers, API keys, limits)
+    max_certs   overrides cfg["max_certs"]
+    deadline    time.monotonic() value after which no request is started
     """
-    queried_at = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc)
     summary = CTSummary(
-        domain=domain,
-        queried_at=queried_at,
+        domain=normalise_domain(domain) or str(domain)[:253],
+        queried_at=now.isoformat(),
         total_certs_found=0,
         pqc_certs_found=0,
         hybrid_certs_found=0,
         classical_certs_found=0,
     )
-
-    raw_list = _fetch_cert_list(domain)
-    if not raw_list:
-        summary.error = "no_results_or_network_error"
+    try:
+        found = search(domain, cfg, max_certs=max_certs, deadline=deadline)
+    except CTError as exc:
+        summary.error = str(exc)
         return summary
 
-    # Deduplicate by cert_id
-    seen_ids: set[int] = set()
-    unique = []
-    for entry in raw_list:
-        cid = entry.get("id") or entry.get("min_cert_id")
-        if cid and cid not in seen_ids:
-            seen_ids.add(cid)
-            unique.append(entry)
+    summary.source = found.source
+    summary.note   = found.note
+    summary.total_certs_found = len(found.entries)
 
-    summary.total_certs_found = len(unique)
-    processed = unique[:max_certs]
-    certs_out: list[CTCertificate] = []
-
-    for entry in processed:
-        cert_id   = entry.get("id") or entry.get("min_cert_id", 0)
-        issuer_cn = entry.get("issuer_ca_id", "")
-        first_seen = entry.get("entry_timestamp", "")
-        name_value = entry.get("name_value", domain)
-
-        # Default values from JSON (no PEM fetch)
-        sig_oid  = ""
-        sig_name = "unknown"
-        pk_oid   = ""
-        pk_name  = "unknown"
-        pk_bits  = 0
-        sans: list[str] = [n.strip() for n in name_value.split("\n") if n.strip()]
-        subject_cn = sans[0] if sans else domain
-        issuer_org = ""
-        not_before = ""
-        not_after  = entry.get("not_after", "")
-        fp         = entry.get("id", "")
-
-        # Expiry from JSON
-        days_to_expiry = 0
-        if not_after:
-            try:
-                exp = datetime.fromisoformat(not_after.replace("Z", "+00:00"))
-                days_to_expiry = (exp - datetime.now(timezone.utc)).days
-            except Exception:
-                pass
-
-        # Full OID inspection from PEM
-        if fetch_pem and cert_id:
-            pem = _fetch_cert_pem(cert_id)
-            if pem:
-                parsed = _parse_pem_certificate(pem)
-                if parsed:
-                    subject_cn = parsed["subject_cn"] or subject_cn
-                    issuer_cn  = parsed["issuer_cn"]  or str(issuer_cn)
-                    issuer_org = parsed["issuer_org"]
-                    not_before = parsed["not_before"]
-                    not_after  = parsed["not_after"]
-                    days_to_expiry = parsed["days_to_expiry"]
-                    sig_oid    = parsed["signature_algorithm_oid"]
-                    sig_name   = parsed["signature_algorithm_name"]
-                    pk_oid     = parsed["pubkey_algorithm_oid"]
-                    pk_name    = parsed["pubkey_algorithm_name"]
-                    pk_bits    = parsed["pubkey_size_bits"]
-                    sans       = parsed["sans"] or sans
-                    fp         = parsed["sha256_fingerprint"]
-
-        is_pqc_sig, is_pqc_pk, is_hybrid, pqc_algos = _classify_pqc(sig_oid, pk_oid)
-
-        ct_cert = CTCertificate(
-            cert_id=cert_id,
-            sha256_fingerprint=str(fp),
-            domain=domain,
-            subject_cn=str(subject_cn),
-            issuer_cn=str(issuer_cn),
-            issuer_org=str(issuer_org),
-            not_before=not_before,
-            not_after=not_after,
-            days_to_expiry=days_to_expiry,
-            signature_algorithm_oid=sig_oid,
-            signature_algorithm_name=sig_name,
-            pubkey_algorithm_oid=pk_oid,
-            pubkey_algorithm_name=pk_name,
-            pubkey_size_bits=pk_bits,
-            is_pqc_signature=is_pqc_sig,
-            is_pqc_pubkey=is_pqc_pk,
-            is_hybrid=is_hybrid,
-            pqc_algorithms=pqc_algos,
-            sans=sans,
-            first_seen=first_seen,
-            queried_at=queried_at,
-        )
-        certs_out.append(ct_cert)
+    certs: dict = {}
+    for n, entry in enumerate(found.entries):
+        facts = None
+        if entry.der:
+            facts = _parse_certificate(entry.der)
+        elif entry.meta:
+            facts = _facts_from_meta(entry.meta)
+        if not facts:
+            continue
+        is_pqc_sig, is_pqc_pk, is_hybrid, pqc_algos = _classify_pqc(
+            facts["signature_algorithm_oid"], facts["pubkey_algorithm_oid"])
+        not_after = facts.pop("not_after")
+        facts["subject_cn"] = facts["subject_cn"] or (entry.names or [""])[0]
+        facts["sans"]       = facts["sans"] or entry.names
+        facts["not_before"] = facts["not_before"].isoformat()
+        certs[facts["sha256_fingerprint"] or n] = CTCertificate(
+            cert_id=entry.cert_id, domain=summary.domain,
+            not_after=not_after.isoformat(), days_to_expiry=(not_after - now).days,
+            is_pqc_signature=is_pqc_sig, is_pqc_pubkey=is_pqc_pk,
+            is_hybrid=is_hybrid, pqc_algorithms=pqc_algos,
+            first_seen=entry.first_seen, queried_at=summary.queried_at, **facts)
+    certs_out = list(certs.values())
 
     # Aggregate
-    summary.certificates    = [c.to_dict() for c in certs_out]
-    summary.pqc_certs_found    = sum(1 for c in certs_out if c.has_any_pqc)
+    summary.inspected_certs    = len(certs_out)
+    summary.certificates       = [c.to_dict() for c in certs_out]
+    pqc_certs                  = [c for c in certs_out if c.has_any_pqc]
+    summary.pqc_certs_found    = len(pqc_certs)
     summary.hybrid_certs_found = sum(1 for c in certs_out if c.is_hybrid)
-    summary.classical_certs_found = (
-        summary.total_certs_found - summary.pqc_certs_found
-    )
-
-    pqc_certs = [c for c in certs_out if c.has_any_pqc]
+    summary.classical_certs_found = len(certs_out) - len(pqc_certs)
     if pqc_certs:
         summary.pqc_issuers = sorted({c.issuer_cn for c in pqc_certs if c.issuer_cn})
         summary.pqc_algorithms_seen = sorted({
             a for c in pqc_certs for a in c.pqc_algorithms
         })
-        dates = [c.not_before for c in pqc_certs if c.not_before]
-        if dates:
-            summary.earliest_pqc_cert_date = min(dates)
-            summary.latest_pqc_cert_date   = max(dates)
+        dates = [c.not_before for c in pqc_certs]
+        summary.earliest_pqc_cert_date = min(dates)
+        summary.latest_pqc_cert_date   = max(dates)
 
     logger.info(
-        f"CT monitor {domain}: {summary.total_certs_found} certs, "
+        f"CT monitor {summary.domain}: {summary.total_certs_found} certs from "
+        f"{summary.source} ({summary.inspected_certs} inspected), "
         f"{summary.pqc_certs_found} PQC, {summary.hybrid_certs_found} hybrid"
+        + (f" — {summary.note}" if summary.note else "")
     )
     return summary
 
 
-def monitor_domains(domains: list[str], fetch_pem: bool = True,
-                    max_certs_per_domain: int = 100) -> list[CTSummary]:
+def monitor_domains(domains: list[str], cfg: dict = None, max_certs: int = None,
+                    budget_secs: float = None) -> list[CTSummary]:
     """
-    Run CT monitoring across a list of domains sequentially.
-    Rate-limiting is applied per certificate PEM fetch inside monitor_domain().
+    Monitor a list of domains one after the other. With budget_secs, domains not
+    reached in time are returned with an error instead of being left out.
     """
+    deadline = time.monotonic() + budget_secs if budget_secs else None
     results = []
-    for domain in domains:
-        logger.info(f"CT monitoring: {domain}")
-        summary = monitor_domain(domain, fetch_pem=fetch_pem,
-                                 max_certs=max_certs_per_domain)
-        results.append(summary)
-        time.sleep(RATE_LIMIT_SECS)   # polite inter-domain pause
+    for n, domain in enumerate(domains):
+        if n:
+            time.sleep(1)   # polite pause between domains
+        results.append(monitor_domain(domain, cfg, max_certs, deadline))
     return results

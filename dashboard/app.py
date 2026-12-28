@@ -654,22 +654,15 @@ footer {
       <div class="panel-header"><div class="panel-title">Run CT Monitor</div></div>
       <div class="panel-body">
         <p style="color:var(--muted);font-size:0.82rem;margin-bottom:1rem">
-          Query crt.sh Certificate Transparency logs for monitored domains.
-          Detects PQC and hybrid certificates using OID classification.
+          Search Certificate Transparency logs for the certificates of a few domains
+          and their subdomains. Detects PQC and hybrid certificates using OID classification.
           No active scanning — passive CT log analysis only.
         </p>
         <div class="form-row">
           <textarea id="ct-domains" placeholder="example.com&#10;bank.es&#10;healthcare.de" style="flex:1;min-height:80px"></textarea>
         </div>
-        <div class="form-row" style="align-items:center">
-          <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.85rem;cursor:pointer">
-            <input type="checkbox" id="ct-fetch-pem" style="width:auto">
-            Download PEM for full OID inspection
-            <span style="color:var(--muted);font-size:0.75rem">(slower — required to detect PQC OIDs directly)</span>
-          </label>
-        </div>
         <button class="btn" id="btn-ct-run" onclick="runCTMonitor()">Run CT Monitor</button>
-        <div id="ct-run-alert" class="alert" style="margin-top:1rem"></div>
+        <div id="ct-run-alert" class="alert" style="margin-top:1rem;white-space:pre-line"></div>
       </div>
     </div>
     {% endif %}
@@ -705,6 +698,7 @@ footer {
             <tr>
               <th>Domain</th>
               <th>Queried</th>
+              <th>Source</th>
               <th>Total Certs</th>
               <th>PQC Certs</th>
               <th>Hybrid</th>
@@ -713,7 +707,7 @@ footer {
             </tr>
           </thead>
           <tbody id="ct-summary-tbody">
-            <tr><td colspan="7" style="text-align:center;color:var(--muted);padding:2rem">
+            <tr><td colspan="8" style="text-align:center;color:var(--muted);padding:2rem">
               No CT data. Enter domains above and click Run CT Monitor.
             </td></tr>
           </tbody>
@@ -725,7 +719,7 @@ footer {
     <div class="panel">
       <div class="panel-header">
         <div class="panel-title">PQC &amp; Hybrid Certificates Detected</div>
-        <div style="font-size:0.75rem;color:var(--muted)">Source: crt.sh CT aggregator</div>
+        <div style="font-size:0.75rem;color:var(--muted)">Source: CT logs, see the summary above</div>
       </div>
       <div class="panel-body" style="padding:0">
         <table class="domain-table" id="ct-certs-table">
@@ -2403,13 +2397,27 @@ async function loadCTStats() {
   if (dashCard) dashCard.textContent = s.total_pqc ?? '0';
 }
 
+// ctlogs.dev requires a visible link where its results are shown.
+const CT_SOURCES = {
+  certspotter: ['Cert Spotter', 'https://sslmate.com/certspotter/'],
+  crtsh:       ['crt.sh', 'https://crt.sh/'],
+  ctlogs:      ['ctlogs.dev', 'https://ctlogs.dev'],
+};
+function ctSourceHtml(source) {
+  const [name, url] = CT_SOURCES[source] || [];
+  return name ? `<a href="${url}" target="_blank" rel="noopener" style="color:var(--accent)">${name}</a>` : '—';
+}
+function ctError(e) {
+  return e === 'no_results_or_network_error' ? 'crt.sh did not answer or had no results' : e;
+}
+
 async function loadCTSummaries() {
   const r = await fetch('/api/ct/summaries');
   const rows = await r.json();
   const tbody = document.getElementById('ct-summary-tbody');
   if (!tbody) return;
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:2rem">No CT data. Run CT monitor first.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:2rem">No CT data. Run CT monitor first.</td></tr>';
     return;
   }
   tbody.innerHTML = rows.map(s => {
@@ -2419,12 +2427,14 @@ async function loadCTSummaries() {
     return `<tr>
       <td><span class="domain-link" style="cursor:default;font-family:var(--font-mono);font-size:.8rem">${esc(s.domain)}</span></td>
       <td style="color:var(--muted);font-size:.75rem">${esc((s.queried_at||'').slice(0,16))}</td>
-      <td style="font-family:var(--font-mono)">${s.total_certs||0}</td>
+      <td style="font-size:.75rem">${ctSourceHtml(s.source)}</td>
+      ${s.error ? `<td colspan="5" style="font-size:.75rem;color:var(--weak)">Query failed: ${esc(ctError(s.error))}</td></tr>` : `
+      <td style="font-family:var(--font-mono)" title="${esc(s.note)}">${s.total_certs||0}${s.note ? ' <span style="color:var(--weak)">⚠</span>' : ''}</td>
       <td>${hasPQC ? `<span class="pqc-pill">✓ ${s.pqc_certs}</span>` : '<span style="color:var(--muted)">0</span>'}</td>
       <td>${s.hybrid_certs > 0 ? `<span style="color:#a78bfa;font-family:var(--font-mono)">${s.hybrid_certs}</span>` : '—'}</td>
       <td style="font-size:.75rem">${esc(algos.slice(0,2).join(', '))||'—'}</td>
       <td style="font-size:.75rem;color:var(--muted)">${esc(issuers.slice(0,1).join(''))||'—'}</td>
-    </tr>`;
+    </tr>`}`;
   }).join('');
 }
 
@@ -2523,25 +2533,26 @@ async function runCTMonitor() {
   const domains = raw.split('\n').map(d => d.trim()).filter(Boolean);
   if (!domains.length) { showAlert('ct-run-alert','Enter at least one domain','error'); return; }
 
-  const fetchPem = document.getElementById('ct-fetch-pem')?.checked || false;
   const btn = document.getElementById('btn-ct-run');
   if (btn) { btn.disabled=true; btn.innerHTML='<span class="loader"></span>Querying CT logs…'; }
   showAlert('ct-run-alert',
-    `Querying crt.sh for ${domains.length} domain(s)${fetchPem ? ' (PEM download enabled — may be slow)' : ''}…`,
+    `Searching CT logs for ${domains.length} domain(s), up to 80 seconds…`,
     'info');
 
   try {
     const r = await fetch('/api/ct/monitor', {
       method: 'POST',
       headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ domains, fetch_pem: fetchPem, max_certs: 100 })
+      body: JSON.stringify({ domains })
     });
     const d = await r.json();
     if (d.error) { showAlert('ct-run-alert', d.error, 'error'); return; }
-    showAlert('ct-run-alert',
-      `✓ Done. ${d.domains_processed} domains processed. `+
-      `PQC certs: ${d.pqc_certs_found}. Hybrid certs: ${d.hybrid_certs_found}.`,
-      'ok');
+    showAlert('ct-run-alert', d.results.map(x => x.error
+        ? `✗ ${x.domain}: query failed. ${x.error}`
+        : `✓ ${x.domain}: ${x.total_certs} certificates (${x.inspected_certs} inspected), `+
+          `PQC ${x.pqc_certs}, hybrid ${x.hybrid_certs}. `+
+          `Source: ${(CT_SOURCES[x.source]||[x.source])[0]}${x.note ? '\n   ⚠ ' + x.note : ''}`
+      ).join('\n'), !d.domains_failed ? 'ok' : d.domains_failed < d.results.length ? 'info' : 'error');
     loadCTStats(); loadCTSummaries(); loadCTPQCCerts(); loadCTTimeline();
   } catch(e) {
     showAlert('ct-run-alert', 'CT monitor failed: ' + e.message, 'error');

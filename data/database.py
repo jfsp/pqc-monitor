@@ -144,7 +144,7 @@ class Database:
 
             CREATE TABLE IF NOT EXISTS ct_certificates (
                 id                      INTEGER PRIMARY KEY AUTOINCREMENT,
-                cert_id                 INTEGER,              -- crt.sh ID
+                cert_id                 INTEGER,              -- crt.sh ID, else NULL
                 domain                  TEXT NOT NULL,
                 queried_at              TEXT NOT NULL,
                 sha256_fingerprint      TEXT,
@@ -1456,7 +1456,12 @@ class Database:
     # ─── Certificate Transparency ─────────────────────────────────
 
     def save_ct_summary(self, summary: dict):
-        """Persist a CTSummary and its individual certificate records."""
+        """
+        Persist a CTSummary and its certificates. A certificate already stored
+        for the domain is replaced, so a later query can improve the record.
+        """
+        # The certificates go to ct_certificates; no second copy in raw_json.
+        brief = {k: v for k, v in summary.items() if k != "certificates"}
         with self._connect() as conn:
             conn.execute("""
                 INSERT INTO ct_queries
@@ -1475,10 +1480,34 @@ class Database:
                 summary.get("earliest_pqc_cert_date", ""),
                 summary.get("latest_pqc_cert_date", ""),
                 summary.get("error", ""),
-                json.dumps(summary),
+                json.dumps(brief),
             ))
 
+            if not summary.get("error"):
+                # Rows written before the provider rework: the fingerprint is the
+                # crt.sh id or a SHA-384 hash and the algorithms are "unknown".
+                conn.execute(
+                    "DELETE FROM ct_certificates WHERE domain=? "
+                    "AND cert_id IS NOT NULL "
+                    "AND (length(COALESCE(sha256_fingerprint,'')) != 64 "
+                    "     OR sha256_fingerprint GLOB '*[^0-9a-f]*')",
+                    (summary.get("domain", ""),))
+
             for cert in summary.get("certificates", []):
+                domain = cert.get("domain", "")
+                if cert.get("sha256_fingerprint"):
+                    match = ("(sha256_fingerprint=? OR cert_id=?)",
+                             (cert["sha256_fingerprint"], cert.get("cert_id")))
+                else:       # Merkle Tree Certificate: no fingerprint
+                    match = ("sha256_fingerprint='' AND not_before=? "
+                             "AND not_after=? AND sans=?",
+                             (cert.get("not_before", ""), cert.get("not_after", ""),
+                              json.dumps(cert.get("sans", []))))
+                where, args = f"domain=? AND {match[0]}", (domain, *match[1])
+                old = conn.execute(
+                    f"SELECT MIN(NULLIF(first_seen,'')) FROM ct_certificates "
+                    f"WHERE {where}", args).fetchone()[0]
+                conn.execute(f"DELETE FROM ct_certificates WHERE {where}", args)
                 conn.execute("""
                     INSERT OR IGNORE INTO ct_certificates
                     (cert_id, domain, queried_at, sha256_fingerprint,
@@ -1491,7 +1520,7 @@ class Database:
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, (
                     cert.get("cert_id"),
-                    cert.get("domain", ""),
+                    domain,
                     cert.get("queried_at", ""),
                     cert.get("sha256_fingerprint", ""),
                     cert.get("subject_cn", ""),
@@ -1510,20 +1539,30 @@ class Database:
                     1 if cert.get("is_hybrid") else 0,
                     json.dumps(cert.get("pqc_algorithms", [])),
                     json.dumps(cert.get("sans", [])),
-                    cert.get("first_seen", ""),
+                    old or cert.get("first_seen", ""),
                 ))
 
     def get_ct_summaries(self, domain: str = None, limit: int = 50) -> list:
-        """Return CT query summaries, optionally filtered by domain."""
+        """
+        CT query summaries, newest first, optionally for one domain. `source` and
+        `note` come from raw_json, which itself is not returned (old rows hold
+        every certificate in it).
+        """
+        cols = ("id, domain, queried_at, total_certs, pqc_certs, hybrid_certs, "
+                "pqc_issuers, pqc_algorithms, earliest_pqc_date, latest_pqc_date, "
+                "error, json_extract(raw_json,'$.source') AS source, "
+                "json_extract(raw_json,'$.note') AS note")
         with self._connect() as conn:
             if domain:
                 rows = conn.execute(
-                    "SELECT * FROM ct_queries WHERE domain=? ORDER BY queried_at DESC LIMIT ?",
+                    f"SELECT {cols} FROM ct_queries WHERE domain=? "
+                    "ORDER BY queried_at DESC LIMIT ?",
                     (domain, limit)
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT * FROM ct_queries ORDER BY queried_at DESC LIMIT ?",
+                    f"SELECT {cols} FROM ct_queries "
+                    "ORDER BY queried_at DESC LIMIT ?",
                     (limit,)
                 ).fetchall()
         results = []
@@ -1604,14 +1643,15 @@ class Database:
     def get_ct_stats(self, domains=None) -> dict:
         """
         High-level CT statistics for the dashboard cards, from the LATEST
-        query per domain (summing every query counted a domain again on each
-        CT run). domains: optional iterable restricting the scope (RBAC).
+        successful query per domain (summing every query counted a domain again
+        on each CT run; a failed query must not reset the counts to 0). domains: optional iterable restricting the scope (RBAC).
         """
         with self._connect() as conn:
             rows = conn.execute("""
                 SELECT q.domain, q.total_certs, q.pqc_certs, q.hybrid_certs
                 FROM ct_queries q
                 INNER JOIN (SELECT domain, MAX(id) AS mid FROM ct_queries
+                            WHERE COALESCE(error,'')=''
                             GROUP BY domain) l ON q.id = l.mid
             """).fetchall()
         allowed = {d.lower() for d in domains} if domains is not None else None

@@ -308,14 +308,15 @@ Longitudinal view. Requires at least two scan runs; with fewer, the charts show 
 
 ## 7. CT Monitor
 
-Passive analysis of Certificate Transparency logs (source: crt.sh) for monitored domains. No active
+Passive analysis of Certificate Transparency logs for a few domains and their subdomains. The
+sources are Cert Spotter and, when it fails, crt.sh (configurable, see the README). No active
 scanning is involved. PQC and hybrid certificates are identified by OID classification.
 
 **KPI cards:** Domains Monitored · Total Certs · PQC Certs Found · Hybrid Certs · Domains with PQC.
 
 **Charts:** PQC Certificate Timeline and PQC Algorithm Distribution.
 
-**Domain CT Summary table:** Domain, Queried (last query time), Total Certs, PQC Certs, Hybrid,
+**Domain CT Summary table:** Domain, Queried (query time), Source, Total Certs (unexpired), PQC Certs, Hybrid,
 Algorithms, Issuers.
 
 **PQC & Hybrid Certificates Detected:** Domain, Subject CN, Issuer, Signature Algorithm, PQC
@@ -327,7 +328,12 @@ and Composite-ML-DSA (draft-ounsworth). The `1.3.9999.*` prefix is experimental 
 pre-standard deployments, so hits there indicate a test or pilot certificate rather than a
 production PQC rollout.
 
-The **Run CT Monitor** panel is admin-only; analysts see stored results and can refresh the tables.
+A row with **Query failed** means that no source answered: it says nothing about the certificates of
+the domain, and the KPI cards keep the last successful result. A ⚠ next to the total means that the
+answer may be incomplete; hover over it for the reason.
+
+The **Run CT Monitor** panel is admin-only; analysts see stored results and can refresh the tables. A
+run takes up to 20 domains and 80 seconds. For more, use the `ct-monitor` command.
 
 > **SCREENSHOT PLACEHOLDER — `13-ct-monitor.png`**
 > CT Monitor view: KPI cards, timeline chart and Domain CT Summary table.

@@ -83,6 +83,12 @@ def load_config(config_path: str = None) -> dict:
         ),
         "dns_use_wordlist": raw.get("dns_enumeration", {}).get("use_wordlist", True),
         "dns_use_ct":       raw.get("dns_enumeration", {}).get("use_ct", True),
+        # Certificate Transparency search (ct/providers.py)
+        "ct": {**(raw.get("ct") or {}),
+               "certspotter_api_key": os.environ.get("PQC_CERTSPOTTER_KEY")
+                   or (raw.get("ct") or {}).get("certspotter_api_key", ""),
+               "ctlogs_api_key": os.environ.get("PQC_CTLOGS_KEY")
+                   or (raw.get("ct") or {}).get("ctlogs_api_key", "")},
         # SSL Labs API v4 (requires one-time registration; email is the auth header)
         "ssllabs_email":   os.environ.get(
             "PQC_SSLLABS_EMAIL",
@@ -262,6 +268,7 @@ def scan(ctx, domains, domain, sector, region, country_code, country,
                     use_ct=use_ct,
                     use_dnsdumpster=use_dd,
                     dnsdumpster_api_key=dd_key,
+                    ct_config=cfg.get("ct"),
                 )
                 # Surface quota exhaustion the first time it occurs
                 if use_dd and is_dnsdumpster_quota_exhausted() and not dd_quota_warned:
@@ -551,25 +558,25 @@ def report_cmd(ctx, run_id, output):
               help="File with domains (one per line)")
 @click.option("--domain", multiple=True,
               help="Individual domain(s)")
-@click.option("--fetch-pem", is_flag=True, default=False,
-              help="Download PEM for full OID inspection (slower, required for PQC detection)")
-@click.option("--max-certs", default=100, show_default=True,
-              help="Max certificates to inspect per domain")
+@click.option("--fetch-pem", is_flag=True, hidden=True,
+              help="Obsolete: certificates are always inspected")
+@click.option("--max-certs", type=click.IntRange(1), default=None,
+              help="Max certificates per domain (default: ct.max_certs)")
 @click.option("--output", "-o", default=None,
               help="Save JSON results to file")
 @click.pass_context
 def ct_monitor_cmd(ctx, domains, domain, fetch_pem, max_certs, output):
     """Query Certificate Transparency logs for PQC certificate deployments.
 
-    Searches crt.sh for certificates issued to the specified domains and
-    classifies them using a registry of known PQC algorithm OIDs:
+    Searches the providers listed in ct.providers (Cert Spotter, then crt.sh)
+    for certificates issued to the specified domains and classifies them using a registry of known PQC algorithm OIDs:
     ML-DSA (FIPS 204), SLH-DSA (FIPS 205), Falcon, composite/hybrid schemes.
 
     No active scanning — passive CT log analysis only.
 
     Examples:
       pqc_monitor.py ct-monitor --domain example.com
-      pqc_monitor.py ct-monitor --domains domains.txt --fetch-pem
+      pqc_monitor.py ct-monitor --domains domains.txt
       pqc_monitor.py ct-monitor --domain bancosantander.es -o ct_results.json
     """
     print(DISCLAIMER)
@@ -592,14 +599,7 @@ def ct_monitor_cmd(ctx, domains, domain, fetch_pem, max_certs, output):
         sys.exit(1)
 
     click.echo(f"🔍 Querying CT logs for {len(domain_list)} domain(s)...")
-    if fetch_pem:
-        click.echo("   PEM download enabled — inspecting certificate OIDs directly")
-    else:
-        click.echo("   PEM download disabled — OID detection from metadata only")
-        click.echo("   Use --fetch-pem for full PQC OID detection")
-
-    summaries = monitor_domains(domain_list, fetch_pem=fetch_pem,
-                                max_certs_per_domain=max_certs)
+    summaries = monitor_domains(domain_list, cfg.get("ct"), max_certs=max_certs)
 
     # Persist to DB
     db = Database(cfg.get("db_path", "data/pqc_monitor.db"))
@@ -607,24 +607,32 @@ def ct_monitor_cmd(ctx, domains, domain, fetch_pem, max_certs, output):
         db.save_ct_summary(s.to_dict())
 
     # Print summary table
-    click.echo(f"\n{'Domain':<40} {'Total':>6} {'PQC':>5} {'Hybrid':>7}  Algorithms")
+    click.echo(f"\n{'Domain':<40} {'Total':>6} {'PQC':>5} {'Hybrid':>7}  "
+               f"{'Source':<12} Algorithms")
     click.echo("-" * 80)
     total_pqc = 0
+    failed = [s for s in summaries if s.error]
     for s in summaries:
+        if s.error:
+            click.echo(f"{s.domain:<40} FAILED: {s.error}")
+            continue
         algos = ", ".join(s.pqc_algorithms_seen[:2]) if s.pqc_algorithms_seen else "—"
         pqc_marker = " ✓" if s.pqc_certs_found else "  "
         click.echo(
             f"{s.domain:<40} {s.total_certs_found:>6} "
             f"{s.pqc_certs_found:>4}{pqc_marker} "
-            f"{s.hybrid_certs_found:>6}   {algos}"
+            f"{s.hybrid_certs_found:>6}   {s.source:<12} {algos}"
         )
+        if s.note:
+            click.echo(f"    ⚠️  {s.note}")
         total_pqc += s.pqc_certs_found
 
-    click.echo(f"\n✅ Total PQC certificates found: {total_pqc}")
-    if total_pqc == 0:
-        click.echo("   No PQC certificates detected in CT logs yet.")
-        if not fetch_pem:
-            click.echo("   Try --fetch-pem for full OID-level inspection.")
+    if len(failed) < len(summaries):
+        click.echo(f"\n✅ Total PQC certificates found: {total_pqc}")
+        if total_pqc == 0:
+            click.echo("   No PQC certificates detected in CT logs yet.")
+    if failed:
+        click.echo(f"⚠️  {len(failed)} domain(s) could not be queried", err=True)
 
     if output:
         results = [s.to_dict() for s in summaries]
@@ -632,6 +640,8 @@ def ct_monitor_cmd(ctx, domains, domain, fetch_pem, max_certs, output):
             import json as _json2
             _json2.dump(results, f, indent=2, default=str)
         click.echo(f"💾 Results saved to {output}")
+    if failed:
+        sys.exit(2)
 
 
 @cli.command("roadmap")

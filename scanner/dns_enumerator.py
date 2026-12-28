@@ -8,7 +8,7 @@ candidate list of {host, port, service_type} tuples.
 
 Sources (in order of reliability):
   1. Direct DNS queries  — A/AAAA, MX, NS, CNAME, TXT, SRV
-  2. CT SAN harvest      — unique FQDNs from crt.sh certificate SANs
+  2. CT SAN harvest      — unique FQDNs from certificate SANs in CT logs
   3. Wordlist brute-force — ~120 common prefixes resolved concurrently
   4. DNSDumpster scrape  — parsed HTML table (unofficial, best-effort)
 
@@ -284,32 +284,19 @@ def _wordlist_subdomains(
     return found
 
 
-def _ct_sans(domain: str) -> list[str]:
+def _ct_sans(domain: str, ct_config: dict = None) -> list[str]:
     """
-    Harvest unique FQDNs from crt.sh certificate SANs for *domain*.
-    Uses the same JSON endpoint as ct/ct_monitor.py.
-    Returns a de-duplicated, lowercase list of FQDNs that are children
-    of *domain* (wildcards stripped).
+    Unique FQDNs at or under *domain* from the certificates in CT logs, through
+    the providers of ct/providers.py (names only). Wildcard labels are removed.
+    Raises CTError when no provider answers.
     """
-    if not HAS_REQUESTS:
-        return []
-    url = f"https://crt.sh/?q=%.{domain}&output=json&exclude=expired"
-    try:
-        resp = requests.get(url, timeout=15, headers={"Accept": "application/json"})
-        resp.raise_for_status()
-        data = resp.json()
-    except Exception as exc:
-        logger.debug(f"CT SAN harvest failed for {domain}: {exc}")
-        return []
-
-    fqdns: set[str] = set()
-    for entry in data:
-        name_value = entry.get("name_value", "")
-        for name in name_value.split("\n"):
-            name = name.strip().lstrip("*.").lower()
-            if name and name.endswith(f".{domain}") or name == domain:
-                fqdns.add(name)
-    return sorted(fqdns)
+    from ct.providers import normalise_domain, search
+    root  = normalise_domain(domain)
+    found = search(domain, ct_config, details=False)
+    if found.note:
+        logger.warning(f"CT SAN harvest for {domain}: {found.note}")
+    names = {normalise_domain(n) for e in found.entries for n in e.names}
+    return sorted(n for n in names if n == root or n.endswith(f".{root}"))
 
 
 def _dnsdumpster_subdomains(
@@ -649,6 +636,7 @@ def enumerate_domain(
     wordlist: list[str] = None,
     max_workers: int = 30,
     timeout: float = 5.0,
+    ct_config: dict = None,
 ) -> DnsEnumerationResult:
     """
     Full DNS deep-dive for *domain*.
@@ -657,7 +645,7 @@ def enumerate_domain(
     ----------
     domain              Root domain to enumerate (e.g. "example.com")
     use_wordlist        Brute-force with built-in wordlist (default True)
-    use_ct              Harvest SANs from crt.sh CT logs (default True)
+    use_ct              Harvest SANs from CT logs (default True)
     use_dnsdumpster     Query DNSDumpster (default False — requires explicit opt-in).
                         If *dnsdumpster_api_key* is set, uses the official API;
                         otherwise falls back to a fragile HTML scrape.
@@ -667,6 +655,7 @@ def enumerate_domain(
     wordlist            Override built-in wordlist
     max_workers         Concurrency for wordlist resolution
     timeout             Per-query DNS timeout in seconds
+    ct_config           "ct" section of the configuration (ct/providers.py)
 
     Returns
     -------
@@ -705,7 +694,7 @@ def enumerate_domain(
     # ── CT SAN harvest ────────────────────────────────────────────
     if use_ct:
         try:
-            ct_subs = _ct_sans(domain)
+            ct_subs = _ct_sans(domain, ct_config)
             logger.debug(f"{domain}: CT SANs found {len(ct_subs)} subdomains")
             all_subs.update(ct_subs)
         except Exception as exc:

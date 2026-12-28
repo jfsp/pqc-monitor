@@ -2,7 +2,7 @@
 """
 PQC-Monitor: Unit Tests — Certificate Transparency Monitor
 Tests OID classification, certificate parsing, DB storage, and API endpoints.
-All tests are fully offline — no crt.sh network calls are made.
+All tests are fully offline — no CT provider is contacted.
 
 SPDX-License-Identifier: GPL-3.0-or-later
 Copyright (C) 2024 PQC-Monitor Contributors
@@ -22,9 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from ct.ct_monitor import (
     _classify_pqc,
     _resolve_sig_name,
-    monitor_domain,
     CTCertificate,
-    CTSummary,
     PQC_SIGNATURE_OIDS,
     PQC_PUBKEY_OIDS,
     EXPERIMENTAL_PQC_OID_PREFIXES,
@@ -50,21 +48,6 @@ def _admin_client(db_path):
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
-
-def _make_crtsh_entry(cert_id=1001, name="test.example.com",
-                      not_after=None, issuer_ca_id=1):
-    if not_after is None:
-        not_after = (datetime.now(timezone.utc) + timedelta(days=365)).strftime(
-            "%Y-%m-%dT%H:%M:%S"
-        )
-    return {
-        "id": cert_id,
-        "issuer_ca_id": issuer_ca_id,
-        "name_value": name,
-        "not_after": not_after,
-        "entry_timestamp": "2024-01-15T10:00:00",
-    }
-
 
 def _make_ct_cert(domain="test.example.com", is_pqc_sig=False, is_pqc_pk=False,
                   is_hybrid=False, sig_oid="1.2.840.113549.1.1.11",
@@ -249,111 +232,7 @@ class TestCTCertificate(unittest.TestCase):
         self.assertTrue(cert.has_any_pqc)
 
 
-# ── monitor_domain (mocked) tests ─────────────────────────────────────────────
-
-class TestMonitorDomain(unittest.TestCase):
-    """Tests for monitor_domain() with all HTTP calls mocked out."""
-
-    @patch("ct.ct_monitor._fetch_cert_list")
-    def test_empty_ct_log_returns_summary(self, mock_fetch):
-        mock_fetch.return_value = []
-        result = monitor_domain("no-certs.example.com", fetch_pem=False)
-        self.assertIsInstance(result, CTSummary)
-        self.assertEqual(result.domain, "no-certs.example.com")
-        self.assertIsNotNone(result.error)
-
-    @patch("ct.ct_monitor._fetch_cert_list")
-    def test_classical_certs_counted(self, mock_fetch):
-        mock_fetch.return_value = [
-            _make_crtsh_entry(1001, "example.com"),
-            _make_crtsh_entry(1002, "www.example.com"),
-            _make_crtsh_entry(1003, "mail.example.com"),
-        ]
-        result = monitor_domain("example.com", fetch_pem=False)
-        self.assertEqual(result.total_certs_found, 3)
-        self.assertEqual(result.pqc_certs_found, 0)
-        self.assertEqual(result.classical_certs_found, 3)
-
-    @patch("ct.ct_monitor._fetch_cert_pem")
-    @patch("ct.ct_monitor._fetch_cert_list")
-    def test_pqc_cert_detected_via_pem(self, mock_list, mock_pem):
-        """Simulate a PEM that parses to a ML-DSA-65 certificate."""
-        mock_list.return_value = [_make_crtsh_entry(2001, "pqc.example.com")]
-
-        # Mock the PEM parse result to return ML-DSA-65 OID
-        with patch("ct.ct_monitor._parse_pem_certificate") as mock_parse:
-            mock_parse.return_value = {
-                "subject_cn":               "pqc.example.com",
-                "issuer_cn":                "PQC Test CA",
-                "issuer_org":               "Test Org",
-                "not_before":               "2024-01-01T00:00:00+00:00",
-                "not_after":                "2025-01-01T00:00:00+00:00",
-                "days_to_expiry":           300,
-                "signature_algorithm_oid":  "1.3.6.1.4.1.2.267.12.6.5",  # ML-DSA-65
-                "signature_algorithm_name": "ML-DSA-65",
-                "pubkey_algorithm_oid":     "1.3.6.1.4.1.2.267.12.6.5",
-                "pubkey_algorithm_name":    "ML-DSA-65",
-                "pubkey_size_bits":         2592,
-                "sans":                     ["pqc.example.com"],
-                "sha256_fingerprint":       "deadbeef",
-            }
-            mock_pem.return_value = b"-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----"
-
-            result = monitor_domain("pqc.example.com", fetch_pem=True)
-
-        self.assertEqual(result.pqc_certs_found, 1)
-        self.assertIn("ML-DSA-65", result.pqc_algorithms_seen)
-
-    @patch("ct.ct_monitor._fetch_cert_list")
-    def test_deduplication_by_cert_id(self, mock_fetch):
-        """Duplicate cert IDs should be counted once."""
-        mock_fetch.return_value = [
-            _make_crtsh_entry(5000, "dup.example.com"),
-            _make_crtsh_entry(5000, "dup.example.com"),   # same ID
-            _make_crtsh_entry(5001, "dup.example.com"),
-        ]
-        result = monitor_domain("dup.example.com", fetch_pem=False)
-        self.assertEqual(result.total_certs_found, 2)
-
-    @patch("ct.ct_monitor._fetch_cert_list")
-    def test_max_certs_respected(self, mock_fetch):
-        mock_fetch.return_value = [_make_crtsh_entry(i) for i in range(1000, 1050)]
-        result = monitor_domain("many.example.com", fetch_pem=False, max_certs=10)
-        self.assertLessEqual(len(result.certificates), 10)
-
-    @patch("ct.ct_monitor._fetch_cert_list")
-    def test_summary_fields_populated(self, mock_fetch):
-        mock_fetch.return_value = [_make_crtsh_entry(3001)]
-        result = monitor_domain("fields.example.com", fetch_pem=False)
-        self.assertEqual(result.domain, "fields.example.com")
-        self.assertIsNotNone(result.queried_at)
-        self.assertIsInstance(result.certificates, list)
-
-    @patch("ct.ct_monitor._fetch_cert_list")
-    def test_aggregates_pqc_issuers(self, mock_fetch):
-        mock_fetch.return_value = [_make_crtsh_entry(4001)]
-        with patch("ct.ct_monitor._fetch_cert_pem") as mock_pem:
-            with patch("ct.ct_monitor._parse_pem_certificate") as mock_parse:
-                mock_parse.return_value = {
-                    "subject_cn": "test.example.com",
-                    "issuer_cn":  "Let's Encrypt PQC R1",
-                    "issuer_org": "Let's Encrypt",
-                    "not_before": "2024-01-01T00:00:00+00:00",
-                    "not_after":  "2025-01-01T00:00:00+00:00",
-                    "days_to_expiry": 200,
-                    "signature_algorithm_oid":  "1.3.6.1.4.1.2.267.12.4.4",
-                    "signature_algorithm_name": "ML-DSA-44",
-                    "pubkey_algorithm_oid":     "1.3.6.1.4.1.2.267.12.4.4",
-                    "pubkey_algorithm_name":    "ML-DSA-44",
-                    "pubkey_size_bits": 1312,
-                    "sans": ["test.example.com"],
-                    "sha256_fingerprint": "ff00",
-                }
-                mock_pem.return_value = b"fake pem"
-                result = monitor_domain("test.example.com", fetch_pem=True)
-
-        self.assertIn("Let's Encrypt PQC R1", result.pqc_issuers)
-
+# monitor_domain() and the providers are tested in tests/test_ct_providers.py.
 
 # ── Database CT storage tests ─────────────────────────────────────────────────
 
@@ -461,6 +340,52 @@ class TestDatabaseCT(unittest.TestCase):
         all_certs = self.db.get_ct_pqc_certificates(domain="dup.es")
         self.assertEqual(len(all_certs), 1)
 
+    def test_failed_query_keeps_previous_counts(self):
+        self.db.save_ct_summary(self._make_summary_dict("keep.es", pqc=1, total=4))
+        failed = self._make_summary_dict("keep.es", total=0)
+        failed["error"] = "crtsh: HTTP 504"
+        self.db.save_ct_summary(failed)
+        stats = self.db.get_ct_stats()
+        self.assertEqual((stats["domains_monitored"], stats["total_certs"]), (1, 4))
+        self.assertEqual(len(self.db.ct_certificates_for(["keep.es"])["keep.es"]), 4)
+
+    def test_requery_improves_and_purges_legacy_rows(self):
+        old = self._make_summary_dict("bank.es", total=3)     # fingerprints fp0..fp2
+        old["certificates"][0]["sha256_fingerprint"] = "a" * 64
+        old["certificates"][1]["sha256_fingerprint"] = "b" * 96   # SHA-384 hash
+        self.db.save_ct_summary(old)
+        other = self._make_summary_dict("other.es", total=1)
+        self.db.save_ct_summary(other)
+        new = self._make_summary_dict("bank.es", total=1)
+        new["certificates"][0].update(cert_id=None, sha256_fingerprint="a" * 64,
+                                      pubkey_algorithm_name="ECDSA-secp256r1",
+                                      first_seen="")
+        for _ in range(2):
+            self.db.save_ct_summary(new)
+        rows = self.db.ct_certificates_for(["bank.es", "other.es"])
+        self.assertEqual(len(rows["bank.es"]), 1)
+        self.assertEqual(rows["bank.es"][0]["pubkey_algorithm_name"], "ECDSA-secp256r1")
+        self.assertEqual(rows["bank.es"][0]["first_seen"], "2024-01-01T00:00:00")
+        self.assertEqual(len(rows["other.es"]), 1)      # only the queried domain
+
+    def test_mtc_without_fingerprint_stored_once(self):
+        s = self._make_summary_dict("mtc.es", total=2)
+        for i, c in enumerate(s["certificates"]):
+            c.update(cert_id=None, sha256_fingerprint="",
+                     not_after=f"2027-0{i+1}-01T00:00:00+00:00")
+        self.db.save_ct_summary(s)
+        self.db.save_ct_summary(s)
+        self.assertEqual(len(self.db.ct_certificates_for(["mtc.es"])["mtc.es"]), 2)
+
+    def test_raw_json_holds_no_certificates(self):
+        self.db.save_ct_summary({**self._make_summary_dict("raw.es"),
+                                 "source": "certspotter", "note": "n"})
+        row = self.db.get_ct_summaries(domain="raw.es")[0]
+        self.assertEqual((row["source"], row["note"]), ("certspotter", "n"))
+        with self.db._connect() as conn:
+            raw = conn.execute("SELECT raw_json FROM ct_queries").fetchone()[0]
+        self.assertNotIn("certificates\"", raw)
+
     def test_get_summaries_domain_filter(self):
         self.db.save_ct_summary(self._make_summary_dict("filter1.es"))
         self.db.save_ct_summary(self._make_summary_dict("filter2.es"))
@@ -529,7 +454,8 @@ class TestCTAPIEndpoints(unittest.TestCase):
 
     @patch("ct.ct_monitor.monitor_domains")
     def test_ct_monitor_endpoint_with_domains(self, mock_monitor):
-        mock_summary = MagicMock()
+        mock_summary = MagicMock(domain="mock.es", source="certspotter", error=None,
+                                 note="", total_certs_found=5, inspected_certs=5)
         mock_summary.pqc_certs_found = 1
         mock_summary.hybrid_certs_found = 0
         mock_summary.to_dict.return_value = {
@@ -549,12 +475,37 @@ class TestCTAPIEndpoints(unittest.TestCase):
         mock_monitor.return_value = [mock_summary]
 
         r = self.client.post("/app/api/ct/monitor",
-                             json={"domains": ["mock.es"], "fetch_pem": False},
+                             json={"domains": ["mock.es"]},
                              content_type="application/json")
         self.assertEqual(r.status_code, 200)
         data = json.loads(r.data)
         self.assertEqual(data["domains_processed"], 1)
         self.assertEqual(data["pqc_certs_found"], 1)
+        self.assertEqual(data["domains_failed"], 0)
+        self.assertEqual(data["results"][0]["total_certs"], 5)
+
+    @patch("ct.ct_monitor.monitor_domains")
+    def test_ct_monitor_rejects_bad_input(self, mock_monitor):
+        for body in ({"domains": "bank.es"}, {"domains": ["bank.es&q=x"]},
+                     {"domains": ["https://bank.es"]}, {"domains": [None]},
+                     {"domains": ["127.0.0.1"]}, ["bank.es"],
+                     {"domains": [f"d{i}.es" for i in range(21)]}):
+            r = self.client.post("/app/api/ct/monitor", json=body)
+            self.assertEqual(r.status_code, 400, body)
+        mock_monitor.assert_not_called()
+
+    @patch("ct.providers.requests.get")
+    def test_provider_failure_is_reported(self, mock_get):
+        """The original bug: a crt.sh 504 was shown as "0 PQC certificates"."""
+        mock_get.return_value.__enter__.return_value.status_code = 504
+        r = self.client.post("/app/api/ct/monitor", json={"domains": ["BANK.es"]})
+        data = r.get_json()
+        self.assertEqual(data["domains_failed"], 1)
+        self.assertIn("HTTP 504", data["results"][0]["error"])
+        row = self.client.get("/app/api/ct/summaries").get_json()[0]
+        self.assertEqual(row["domain"], "bank.es")
+        self.assertIn("HTTP 504", row["error"])
+        self.assertNotIn("raw_json", row)
 
     def test_ct_summaries_domain_filter(self):
         from tests.test_ct import TestDatabaseCT

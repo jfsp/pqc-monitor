@@ -95,8 +95,12 @@ Notable blob shapes:
 
 ### ct_queries / ct_certificates
 Certificate Transparency monitoring. `ct_queries` is one summary row per
-domain query; `ct_certificates` holds individual certs with PQC/hybrid
-flags (`is_pqc_signature`, `is_pqc_pubkey`, `is_hybrid`).
+domain query (`error` set = no provider answered; `raw_json` holds `source`,
+`note` and `inspected_certs`, without the certificates); `ct_certificates` holds individual certs with PQC/hybrid
+flags (`is_pqc_signature`, `is_pqc_pubkey`, `is_hybrid`). One row per
+domain and `sha256_fingerprint`; `cert_id` is the crt.sh id and NULL for
+other providers. The fingerprint is empty only for Merkle Tree
+Certificates, which have no DER form.
 
 ### roadmaps
 Generated PQC migration roadmaps per domain (phase item counts, effort

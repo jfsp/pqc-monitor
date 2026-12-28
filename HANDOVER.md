@@ -809,7 +809,7 @@ checked to confirm it reads these relation fields.
 | `services[]` | one per domain (`service/<host>`); `endpoints` = URIs of ports that completed a handshake (`https://h:443`, `smtp://h:25` for STARTTLS, …); score, level, has-pqc, grading basis, offered/PQC groups, CDN, SSL Labs grade, HSTS/DANE/DNSSEC, finding counts as properties. No-TLS (`level=na`, with `dns-status`) and not-yet-assessed domains have no endpoints |
 | `protocol` | one per endpoint and TLS version (`crypto/protocol/tls1.3@h:443`): cipher suites with algorithm refs and IANA code points (two-byte form `["0x13","0x01"]`, as in the schema example), offered TLS 1.3 groups in `cryptoRefArray` (1.6) / `relatedCryptographicAssets` and `tlsGroups` (1.7), `pqc-monitor:pqc-key-exchange` = offered / not offered / unknown, `cipher-suites-source` = enumerated / negotiated / server-preferred |
 | `algorithm` | deduplicated (`crypto/algorithm/<name>`); names follow cryptography-defs patterns (`AES-128-GCM`, `ECDH-P-256`, `RSA-PKCS1-1.5-SHA-256`, `ML-KEM-768`, …); `nistQuantumSecurityLevel`, `classicalSecurityLevel`, OIDs. Hybrid TLS groups are `kem` components that depend on their parts (X25519MLKEM768 → ML-KEM-768 + x25519) |
-| `certificate` | `crypto/certificate/sha256:<fp>`; leaf per endpoint, CA chain from the `chain` blob (issuer linked through dependencies), valid CT-log certificates (≤ 20 per domain, crt.sh URL as occurrence). The same fingerprint seen in several places merges into one component (role/source properties) |
+| `certificate` | `crypto/certificate/sha256:<fp>`; leaf per endpoint, CA chain from the `chain` blob (issuer linked through dependencies), valid CT-log certificates (≤ 20 per domain, crt.sh URL by id or SHA-256 as occurrence). The same fingerprint seen in several places merges into one component (role/source properties) |
 | `related-crypto-material` | public key of each certificate (size, state, algorithm ref) |
 | `evidence.occurrences` | every endpoint / crt.sh entry where the asset was seen (`additionalContext` says how) |
 | `dependencies` | org → services → protocols + leaf certs → algorithms / keys / issuer cert; every node declared |
@@ -1029,7 +1029,8 @@ pqc-monitor/
 │   ├── csrf.py             # Synchroniser token + same-origin guard for the JSON API (NEW v1.11.0)
 │   └── store.py            # AuthStore: user/session/domain-list CRUD, reset tokens (SQLite)
 ├── ct/
-│   └── ct_monitor.py       # Certificate Transparency log monitor (crt.sh)
+│   ├── ct_monitor.py       # Certificate Transparency log monitor
+│   └── providers.py        # CT search: Cert Spotter, crt.sh, ctlogs.dev (NEW, delta 29)
 ├── dashboard/
 │   └── app.py              # DASHBOARD_HTML SPA + legacy create_app() (dev only)
 ├── data/
@@ -1103,7 +1104,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW)
-├── tests/                  # 743 tests (597 at v1.12.0 + 146 since);
+├── tests/                  # 767 tests (597 at v1.12.0 + 170 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -1175,7 +1176,7 @@ pqc-monitor-scheduler (pqc_monitor.py scheduler-daemon)
 ```
 enumerate_domain(domain)
   └── Direct DNS         → A, AAAA, MX, NS, CNAME, TXT (SPF/DMARC)
-  └── CT SANs            → crt.sh JSON API (use_ct=True)
+  └── CT SANs            → ct/providers.py, names only (use_ct=True)
   └── Wordlist brute     → ~120 prefixes resolved concurrently (use_wordlist=True)
   └── DNSDumpster API    → official REST API with X-API-Key header
        └── On quota hit  → DnsDumpsterQuotaError → _DNSDUMPSTER_QUOTA_EXHAUSTED=True
@@ -1797,11 +1798,67 @@ scoping and file name.
   `logging.*`), `POST /api/dns-enumerate` (no UI caller), `dnsutils` in the image,
   one-off scripts and duplicate docs.
 
-Rules for new code:
+Rules for new code (from the audit):
 - Every value inside an `innerHTML` template goes through `esc()`, wherever it
   comes from. A test fails on raw `${obj.field}` after a tag or quote; numeric
   fields are on an explicit allow-list there.
 - Never build WeasyPrint HTML with unescaped values.
+
+### 8.10 Certificate Transparency sources (delta 29, 2026-12-28)
+
+**Symptom.** CT Monitor for a domain with about 100 valid certificates: "✓ Done. 1 domains processed. PQC certs: 0".
+Confirmed in production: `ct_queries.error = 'no_results_or_network_error'`,
+`total_certs = 0`.
+
+**Root cause.** crt.sh answered 504. `_get()` logged it at DEBUG,
+`monitor_domain()` used one value for "failed" and "empty", and
+`/api/ct/monitor` returned neither the error nor the total. `_ct_sans()` in the
+DNS enumerator hid the same failure.
+
+**Design.**
+- `ct/providers.py`: `search()` tries `ct.providers` in order. A failure is a
+  `CTError`, never an empty list. All errors reach the UI, the CLI and
+  `DnsEnumerationResult.errors`.
+- `CTSummary.error` = nobody answered. `CTSummary.note` = answered, but may be
+  incomplete (fallback used, quota hit on a later page, limit, time).
+- Cert Spotter returns the DER in the search, so one query gives everything. It
+  lists oldest first: certificates over `ct.max_certs` (500) are the *newest*.
+  Pages are read until an empty one, as documented. Whether each page counts
+  against the 10 full-domain queries per hour is not documented.
+- From 2027 Cert Spotter returns `cert_der` and `cert_sha256` = null for Merkle
+  Tree Certificates. `_facts_from_meta()` builds the record from the other
+  fields. `signature_alg = "mtc_proof"` is not counted as PQC by itself.
+- crt.sh: an empty answer counts as a failure. On 2026-12-28 it returned `[]` for a
+  host with valid certificates at Cert Spotter and ctlogs.dev, and 502 for a
+  `%.domain` search.
+- ctlogs.dev: one request per certificate; 80 downloads per run without a key
+  (limit: 100 requests per hour).
+- `cert_id` is only set for crt.sh. The other providers' ids overlap with it and
+  `UNIQUE(cert_id, domain) ON CONFLICT IGNORE` would drop rows silently.
+- Answers are limited to 16 MB (1 GB VM), redirects are refused, API keys go in the
+  `Authorization` header only.
+- No schema change.
+
+**Sources analysed** (2026-12):
+
+| Source | Decision |
+|--------|----------|
+| SSLMate Cert Spotter | Primary |
+| crt.sh | Fallback |
+| ctlogs.dev | Optional, off by default (licence: non-commercial or paid key, visible link, no redistribution) |
+| MerkleMap (merklemap.com) | Discarded: needs a paid subscription; its search returns host names and dates, not certificates |
+| SSLBoard (sslboard.com) | Discarded: needs a subscription; no public API found |
+| Shodan CT mirror (ctl.shodan.io) | Not used: one request per certificate, no published limits |
+
+**Limits.** The CT Monitor is a manual tool for a few domains. A bulk
+`--dns-enumerate` uses the same quota and will fall back to crt.sh after about ten
+domains per hour. The same issuance can appear twice in a CBOM if crt.sh gave the
+pre-certificate and Cert Spotter the certificate. Cert Spotter also reports
+`revoked`; it is not stored, so revoked certificates still appear as valid.
+
+**After deploying.** Query each domain once in CT Monitor: that replaces its old
+rows. Domains not queried again keep them.
+Tests: `tests/test_ct_providers.py`, `tests/test_ct.py`.
 
 ---
 
@@ -2242,7 +2299,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **743 tests** (597 at v1.12.0 + 146 added since). All pass
+Current suite: **767 tests** (597 at v1.12.0 + 170 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

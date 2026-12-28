@@ -9,12 +9,22 @@ This project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Certificate Transparency providers.** The CT Monitor and the CT subdomain
+  discovery search SSLMate Cert Spotter first and crt.sh when it fails.
+  ctlogs.dev can be enabled (off by default, see its terms). New `ct:` section in
+  `config.yaml`, `PQC_CERTSPOTTER_KEY` and `PQC_CTLOGS_KEY`.
 - **Audit log retention.** `audit.retention_months` (default 13, environment
   override `PQC_AUDIT_RETENTION_MONTHS`, `0` keeps everything). The scheduler
   deletes older events at start and once a day and records it as `audit.purged`.
   An invalid value deletes nothing.
 
 ### Changed
+- The CT Monitor always reads the algorithms of the certificates: the "Download
+  PEM" option is gone (`--fetch-pem` is accepted and ignored). A web run is limited
+  to 20 domains and 80 seconds; the `ct-monitor` command has no limit and exits
+  with status 2 when a domain could not be queried.
+- `/api/ct/monitor` returns the result per domain (`results`), and
+  `/api/ct/summaries` returns `source` and `note` instead of `raw_json`.
 - **Login throttling replaces the 15-minute account lock** (schema **v19**).
   Browsers that signed in before get a cookie and their own count of failures,
   so an outsider can no longer lock a user out. All other browsers share one
@@ -96,6 +106,16 @@ This project uses [Semantic Versioning](https://semver.org/).
   lists the domains not scanned and names `scanning.allow_private_addresses`.
 
 ### Fixed
+- **CT Monitor reported "0 PQC certificates" when crt.sh had failed.** Errors were
+  logged at debug level only and shown as an empty result, in the page, the
+  command and the DNS enumeration. Each domain now shows its total, source and
+  error, and a failed query no longer resets the counters.
+- CT certificates: the SHA-256 fingerprint was the crt.sh id or, for certificates
+  signed with SHA-384/512, that hash; both went into the CBOM. Certificates with IP
+  address SANs made the run fail. crt.sh pre-certificates were counted twice.
+  Querying a domain again now replaces its certificates and removes the rows with
+  an invalid fingerprint.
+- CT Monitor input is validated: names went into the crt.sh URL as typed.
 - **Domains in several organisations were counted once per organisation again.**
   `get_latest_assessments()` had lost the de-duplication from §8.8 #11; the
   analyst summary, the domain table and sector roadmaps double-counted them. One

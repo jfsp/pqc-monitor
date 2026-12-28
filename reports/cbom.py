@@ -61,7 +61,7 @@ PROP = "pqc-monitor"
 TOOL_NAME = "PQC-Monitor"
 TOOL_URL = "https://github.com/jfsp/pqc-monitor"
 
-EXTRA_TYPES = ("chain", "cipher_enum", "group_enum", "cdn", "ssllabs")
+EXTRA_TYPES = ("chain", "cipher_enum", "group_enum", "tls12_groups", "cdn", "ssllabs")
 CT_CERTS_PER_DOMAIN = 20     # newest valid CT certificates per domain
 MAX_SANS = 50                # SAN values copied into a certificate
 MAX_CONTEXT = 6              # labels joined into one occurrence context
@@ -189,11 +189,21 @@ _CURVES = {
     "P-521":      ("secp521r1", "nist/P-521", "1.3.132.0.35", 256),
     "Curve25519": ("Curve25519", "other/Curve25519", "1.3.101.110", 128),
     "Curve448":   ("Curve448", "other/Curve448", "1.3.101.111", 224),
+    # RFC 5639 curves (TLS 1.2 groups 26–28, RFC 7027; also certificate keys)
+    "brainpoolP256r1": ("brainpoolP256r1", "brainpool/brainpoolP256r1",
+                        "1.3.36.3.3.2.8.1.1.7", 128),
+    "brainpoolP384r1": ("brainpoolP384r1", "brainpool/brainpoolP384r1",
+                        "1.3.36.3.3.2.8.1.1.11", 192),
+    "brainpoolP512r1": ("brainpoolP512r1", "brainpool/brainpoolP512r1",
+                        "1.3.36.3.3.2.8.1.1.13", 256),
 }
 _EC_BITS_TO_CURVE = {224: "P-224", 256: "P-256", 384: "P-384", 521: "P-521"}
 _SECG_TO_CURVE = {"secp224r1": "P-224", "secp256r1": "P-256", "prime256v1": "P-256",
                   "secp384r1": "P-384", "secp521r1": "P-521", "p-224": "P-224",
-                  "p-256": "P-256", "p-384": "P-384", "p-521": "P-521"}
+                  "p-256": "P-256", "p-384": "P-384", "p-521": "P-521",
+                  "brainpoolp256r1": "brainpoolP256r1",
+                  "brainpoolp384r1": "brainpoolP384r1",
+                  "brainpoolp512r1": "brainpoolP512r1"}
 
 # Families valid in CycloneDX 1.7 cryptography-defs (only those we emit).
 _FAMILIES_17 = {
@@ -383,11 +393,15 @@ _OPENSSL_TO_IANA = {
 
 # TLS supported groups: name → (code point, kind, data)
 _TLS_GROUPS = {
+    "secp224r1": (0x0015, "ecdh", "P-224"),
     "secp256r1": (0x0017, "ecdh", "P-256"),
     "secp384r1": (0x0018, "ecdh", "P-384"),
     "secp521r1": (0x0019, "ecdh", "P-521"),
     "x25519":    (0x001D, "x", "Curve25519"),
     "x448":      (0x001E, "x", "Curve448"),
+    "brainpoolP256r1": (0x001A, "ecdh", "brainpoolP256r1"),
+    "brainpoolP384r1": (0x001B, "ecdh", "brainpoolP384r1"),
+    "brainpoolP512r1": (0x001C, "ecdh", "brainpoolP512r1"),
     "ffdhe2048": (0x0100, "ffdhe", 2048),
     "ffdhe3072": (0x0101, "ffdhe", 3072),
     "ffdhe4096": (0x0102, "ffdhe", 4096),
@@ -931,6 +945,7 @@ def _endpoints(host: str, scan_info: Optional[dict], extra: dict) -> list:
             by_port[port] = s
     enum = extra.get("cipher_enum") or {}
     genum = extra.get("group_enum") or {}
+    g12 = extra.get("tls12_groups") or {}
     chain = extra.get("chain") or {}
 
     def _port_of(blob):
@@ -972,6 +987,9 @@ def _endpoints(host: str, scan_info: Optional[dict], extra: dict) -> list:
             groups = list(genum.get("offered_groups") or [])
             if genum.get("tls13_supported") and "1.3" not in versions:
                 versions["1.3"] = {"suites": [], "source": "enumerated"}
+        groups12 = None
+        if g12.get("success") and _port_of(g12) == port:
+            groups12 = list(g12.get("offered_groups") or [])
         chain_certs = None
         if chain.get("success") and _port_of(chain) == port:
             chain_certs = [c for c in (chain.get("certs") or []) if isinstance(c, dict)]
@@ -986,6 +1004,7 @@ def _endpoints(host: str, scan_info: Optional[dict], extra: dict) -> list:
                            "group": s.get("key_group") or ""},
             "leaf": cert if cert else None,
             "groups": groups,
+            "groups12": groups12,
             "chain": chain_certs,
             "has_dane": s.get("has_dane"),
             "has_dnssec": s.get("has_dnssec"),
@@ -1269,6 +1288,11 @@ class _Builder:
             for g in ep["groups"]:
                 gref = self.algorithm(group_spec(g), loc,
                                       "offered TLS 1.3 key-exchange group")
+                if gref:
+                    group_refs.append(gref)
+        if ver == "1.2" and ep.get("groups12"):
+            for g in ep["groups12"]:
+                gref = self.algorithm(group_spec(g), loc, "offered TLS 1.2 ECDHE group")
                 if gref:
                     group_refs.append(gref)
         for name in info.get("suites") or []:
@@ -1555,6 +1579,7 @@ def build_cbom(data: dict, *, spec: str = DEFAULT_SPEC, include_findings: bool =
         cdn = extra.get("cdn") or {}
         ssl = extra.get("ssllabs") or {}
         genum = extra.get("group_enum") or {}
+        g12 = extra.get("tls12_groups") or {}
         chain = extra.get("chain") or {}
         tls_versions = a.get("tls_versions") if isinstance(a.get("tls_versions"), list) else []
         guidelines = a.get("guidelines_used") if isinstance(a.get("guidelines_used"), list) else []
@@ -1569,6 +1594,7 @@ def build_cbom(data: dict, *, spec: str = DEFAULT_SPEC, include_findings: bool =
             ("pqc-groups-offered", genum.get("pqc_groups") if genum.get("success") else None),
             ("pqc-hybrid-only", bool(genum.get("hybrid_only")) if genum.get("pqc_groups") else None),
             ("offered-groups", genum.get("offered_groups") if genum.get("success") else None),
+            ("tls12-ecdhe-groups", g12.get("offered_groups") if g12.get("success") else None),
             ("tls-versions", tls_versions or None),
             ("service-type", a.get("service_type")),
             ("certificate-expiry-days", a.get("cert_expiry_days")),

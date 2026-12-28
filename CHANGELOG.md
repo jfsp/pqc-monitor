@@ -204,7 +204,25 @@ This project uses [Semantic Versioning](https://semver.org/).
   - `docs/CBOM-algorithm-search.md`: how to extract the same answer from a
     CBOM file with `jq`, naming and OID tables, coverage limits.
 
+- **TLS 1.2 ECDHE curves.** The scan now finds which curves a server accepts
+  for TLS 1.2 ECDHE (secp256r1/384r1/521r1, x25519, x448, secp224r1,
+  brainpoolP256r1/384r1/512r1). Until now a TLS 1.2 suite showed only
+  `ECDHE` in the CBOM, so a search for a curve missed TLS 1.2-only servers.
+  New `enumerate_tls12_groups()` in `scanner/group_enum.py`: a raw TLS 1.2
+  ClientHello with ECDHE suites only and one curve in `supported_groups`; the
+  curve named in the ServerKeyExchange (or a fatal alert) is the answer, and
+  the handshake is never completed. Stored as `domain_extra` type
+  `tls12_groups`. Runs on the primary direct-TLS port only (not over
+  STARTTLS) and is skipped when cipher enumeration found no TLS 1.2 ECDHE
+  suite. Uses the scanner's bounded reads and public-address-only connections.
+  Inventory only: **the score does not change.**
+- CBOM: `offered TLS 1.2 ECDHE group` occurrences on the TLS 1.2 protocol and
+  a `pqc-monitor:tls12-ecdhe-groups` service property; brainpool curves
+  (RFC 5639 OIDs, CycloneDX 1.7 `brainpool/…`) and the `secp224r1` group.
+
 ### Changed
+- CBOM: ECDSA certificate keys on brainpool curves carry the curve OID and
+  curve (as P-curve keys do) instead of a `curve` property.
 - CBOM occurrences of certificate keys and signatures name the certificate's
   role (`server certificate: signature`, `certificate chain (root): key
   algorithm`, `CT log entry: …`) instead of a generic label, and the hash of a
@@ -218,6 +236,9 @@ This project uses [Semantic Versioning](https://semver.org/).
   missing.
 
 ### Fixed
+- `scripts/audit_db_consistency.py` warned about the `group_enum` and
+  `dns_status` enrichment types as unknown; they (and `tls12_groups`) are
+  now known types.
 - **`services_assessed` and `key_types` were not saved again** (§8.8 #1).
   Commit `69a9259` undid fix `ae26eef` an hour after it landed, so every
   assessment written since 2026-07-12 stored `0` / `NULL`. The `INSERT` writes

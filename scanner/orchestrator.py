@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from scanner import net
 from scanner.tls_probe import probe_tls
-from scanner.group_enum import enumerate_groups
+from scanner.group_enum import enumerate_groups, enumerate_tls12_groups
 from scanner.starttls_probe import probe_starttls
 from scanner.service_discovery import (
     non_public_addresses,
@@ -128,6 +128,19 @@ def select_service_port(results: list, primary: Optional[int]) -> int:
     return ports[0] if ports else 443
 
 
+def _may_offer_tls12_ecdhe(enum_result) -> bool:
+    """False only when cipher enumeration succeeded and accepted no TLS 1.2
+    ECDHE suite; without enumeration data the TLS 1.2 probe decides."""
+    if enum_result is None or not getattr(enum_result, "success", False):
+        return True
+    for c in getattr(enum_result, "supported_ciphers", None) or []:
+        get = c.get if isinstance(c, dict) else (lambda k, _c=c: getattr(_c, k, ""))
+        name = f"{get('iana_name') or ''} {get('openssl_name') or ''}".upper()
+        if get("tls_version") == "TLSv1.2" and "ECDHE" in name:
+            return True
+    return False
+
+
 class ScanOrchestrator:
     """Runs scans across a list of domains, stores results, and triggers assessment."""
 
@@ -144,6 +157,7 @@ class ScanOrchestrator:
         self.do_chain     = cfg.get("chain_analysis", True)
         self.do_cipher_enum = cfg.get("cipher_enum", True)
         self.do_cdn       = cfg.get("cdn_detection", True)
+        self.do_tls12_groups = cfg.get("tls12_group_enum", True)
 
         self.db = Database(cfg.get("db_path", "data/pqc_monitor.db"))
         self.shodan = ShodanClient(cfg.get("shodan_api_key", ""))
@@ -392,6 +406,22 @@ class ScanOrchestrator:
                 )
             except Exception as e:
                 logger.debug(f"Group enumeration failed for {domain}: {e}")
+
+        # ── 4d. TLS 1.2 ECDHE curves (inventory only; not scored) ──
+        # Direct TLS on the primary port only (not over STARTTLS). Skipped when
+        # cipher enumeration ran and found no TLS 1.2 ECDHE suite.
+        if (self.do_tls12_groups and primary_port is not None
+                and _may_offer_tls12_ecdhe(enum_result)):
+            try:
+                t12 = enumerate_tls12_groups(
+                    domain, port=primary_port,
+                    timeout=min(self.timeout, 6),
+                )
+                self.db.save_domain_extra(run_id, domain, "tls12_groups",
+                                           t12.to_dict())
+                logger.debug(f"{domain} tls12_groups: offered={t12.offered_groups}")
+            except Exception as e:
+                logger.debug(f"TLS 1.2 group enumeration failed for {domain}: {e}")
 
         # ── 4b. SSL Labs ─────────────────────────────────────────
         # Deliberately NOT queried inline. Verified 2026-09-19: on a cache

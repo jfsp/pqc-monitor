@@ -100,6 +100,7 @@ copy it to `/etc/systemd/system/` and `systemctl daemon-reload` by hand.
 | 1.10.0 | **PQC detection was broken for every server ever scanned** — rewritten to enumerate the key-exchange groups the server *offers* (raw ClientHello + HelloRetryRequest). New `scanner/group_enum.py`, `scripts/pqc_selftest.py`, GREASE soundness control, `domain_extra` index fix (full table scan → indexed) |
 | Unreleased | **CBOM export** per organisation (CycloneDX 1.6 default / 1.7): `reports/cbom.py`, `GET /app/api/organisations/<id>/cbom`, `pqc_monitor.py cbom`, permission `cbom.export`; `/api/organisations` returns community orgs to community managers (+ `domains` for non-admins) |
 | Unreleased | **Algorithm search** over an org's CBOM: `reports/algo_search.py`, `GET /app/api/organisations/<id>/algorithms`, `pqc_monitor.py algo-search` (CSV, `--all-orgs`), Algorithms tab, `docs/CBOM-algorithm-search.md`; CBOM certificate occurrences name the certificate role |
+| Unreleased | **TLS 1.2 ECDHE curve enumeration** (`enumerate_tls12_groups()`, `domain_extra['tls12_groups']`, inventory only, no score change); CBOM renders TLS 1.2 groups, brainpool curves, `secp224r1` |
 | 1.12.0 | Time-based **Trends** (`data/trends.py`: calendar buckets, auto granularity, snapshot/activity, org/community scope, RBAC fix, result cache, covering index `idx_assessments_trend`); DB-driven scheduler (`next_run` source of truth, APScheduler removed); no-TLS monthly rescan + `dns_status`; throttled SSL Labs sweep (inline scan lookup removed); domain detail screen (`#domain/<name>`); dashboard loading state; fix: IP-address SANs dropped the domain's result; fix: `/api/domain` never returned `group_enum` |
 
 ### 2.8 — v1.8.0 detail
@@ -945,6 +946,78 @@ inventory of the selected org.
 3. CLI: `sudo -u pqcmonitor .venv/bin/python pqc_monitor.py --config
    /etc/pqc-monitor/config.yaml algo-search --org <id> -m SHA-1 -o -`.
 
+### 2.12f — Unreleased: TLS 1.2 ECDHE curve enumeration (2026-12-03, ported 2026-12-28)
+
+**Gap.** `group_enum` probes TLS 1.3 only. For TLS 1.2 the curve is not in
+the suite name and the `ssl` module cannot report it (3.13), so the CBOM
+showed `ECDHE` without a curve, and a search for e.g. P-256
+(`docs/CBOM-algorithm-search.md`) missed every TLS 1.2-only server.
+
+**Design** (`scanner/group_enum.py`, `enumerate_tls12_groups()`)
+- Raw TLS 1.2 ClientHello (no `supported_versions`): ECDHE suites only (RSA
+  and ECDSA auth, incl. CAMELLIA/ARIA/3DES/RC4 for legacy stacks),
+  `ec_point_formats`, `signature_algorithms`, `renegotiation_info`, SNI.
+- Probe 1 offers all 9 curves → alert = no TLS 1.2 ECDHE (`success`,
+  nothing offered); ServerKeyExchange → preferred curve; no answer →
+  `success=False`. Then one probe per remaining curve with
+  `supported_groups=[G]`: SKE naming G = accepted; alert = not accepted.
+  The flight is read up to ServerKeyExchange with `_recv_record()` (per
+  record: size cap and deadline, §8.9 delta 25), across records within one
+  overall deadline of 2 × timeout and 128 KB; the handshake is never
+  completed. Connections go through `_connect()` → `net.create_connection()`,
+  so non-public addresses are refused unless `scanning.allow_private_addresses`
+  (§8.9 delta 26). `_build_client_hello()` (TLS 1.3) is unchanged.
+- ECDSA-only servers (probe 1 chose an ECDSA suite) may refuse G only
+  because their certificate curve is missing (RFC 8422 §5.1; OpenSSL does
+  this). One extra probe with the curve list reversed tells whether the
+  server follows the client's order; a refused G is retried as
+  `[G, all others]`: G chosen → accepted; another curve → not accepted
+  (client order) or *inconclusive* (server order).
+- Result `Tls12GroupResult` → `domain_extra['tls12_groups']`: `success`,
+  `error`, `ecdhe_supported`, `preferred_group`, `offered_groups`,
+  `unsupported_groups`, `inconclusive_groups`.
+- Orchestrator step 4d, after `group_enum`, on the primary direct-TLS port
+  (`select_primary_port()`), only when `_may_offer_tls12_ecdhe(enum_result)`:
+  false only if cipher enumeration succeeded and accepted no TLS 1.2 ECDHE
+  suite. STARTTLS-only hosts are skipped: mail servers rate-limit, and up to
+  18 sessions per host is too many (a preference-order variant, as for
+  `group_enum` over STARTTLS, would be a follow-up). Config key
+  `tls12_group_enum` (default on; like the other scan-step flags it is not
+  read from `config.yaml`).
+- **Not scored.** The assessor and `scanner/reassess.py` do not read it; no
+  score drift. A finding for weak curves (`secp224r1`) is a possible follow-up.
+- CBOM: `EXTRA_TYPES` + `tls12_groups`; `_endpoints()` adds `groups12`;
+  the TLS 1.2 protocol gets `offered TLS 1.2 ECDHE group` occurrences; the
+  service gets `pqc-monitor:tls12-ecdhe-groups`. `_TLS_GROUPS` gains
+  `secp224r1` and brainpool P256r1/P384r1/P512r1; `_CURVES` gains the
+  brainpool curves (RFC 5639 OIDs; 1.7 `brainpool/…`).
+
+**Cost.** Up to 9 connections per domain with TLS 1.2 ECDHE (up to ~18 on
+ECDSA-only servers), each reading the certificate chain (a few KB). None for
+domains whose cipher enumeration shows no TLS 1.2 ECDHE suite.
+
+**Verified** against local `openssl s_server` (OpenSSL 3.0): RSA and ECDSA
+certs, server and client curve order, brainpool, TLS 1.3-only, no-ECDHE —
+all correct, before and after the port; end-to-end through
+`ScanOrchestrator` on a TLS 1.2-only server. Not yet run against internet
+hosts: cross-check a few with testssl.sh (its forward-secrecy section lists
+the elliptic curves offered).
+
+**Files:** `scanner/group_enum.py`, `scanner/orchestrator.py`,
+`reports/cbom.py`, `scripts/audit_db_consistency.py` (also adds the missing
+`group_enum`/`dns_status` known types), `tests/test_tls12_groups.py` (new,
+16 tests, fake TLS 1.2 server on 127.0.0.1 with `net.set_allow_private`), `docs/CBOM-algorithm-search.md`,
+`CHANGELOG.md`, `HANDOVER.md`. No schema change.
+
+**Deploy / verify**
+1. Deploy after the algorithm-search delta (both restart web and scheduler).
+2. Data appears as domains are rescanned (monthly schedule). For a quick
+   check: `scripts/reassess_all.py --rescan --limit 5 --workers 1`, then
+   `SELECT domain, json_extract(json_data,'$.offered_groups') FROM
+   domain_extra WHERE data_type='tls12_groups' ORDER BY recorded_at DESC LIMIT 5;`
+3. Algorithms tab → search `1.2.840.10045.3.1.7`: TLS 1.2-only servers now
+   show `ECDH-P-256` with `offered TLS 1.2 ECDHE group`.
+
 ### 2.13 — Production actions taken on the live DB (v1.10.0 session)
 
 1. Ran `fix_mx_entries.py` — repaired malformed `domain` keys
@@ -1113,7 +1186,8 @@ pqc-monitor/
 │   ├── cipher_enum.py      # Cipher suite enumerator
 │   ├── group_enum.py       # OFFERED key-exchange group enumerator — raw TLS 1.3
 │   │                       #   ClientHello + HelloRetryRequest. AUTHORITATIVE
-│   │                       #   source for PQC grading (NEW v1.10.0)
+│   │                       #   source for PQC grading (NEW v1.10.0). Also TLS 1.2
+│   │                       #   ECDHE curves: enumerate_tls12_groups() (§2.12f)
 │   ├── chain_validator.py  # Certificate chain analyser
 │   ├── cert_fields.py      # X.509 fields (signature names incl. PSS/ML-DSA/SLH-DSA,
 │   │                       #   key type + EC curve, DNs) for tls_probe and
@@ -1363,7 +1437,7 @@ sector TEXT, region TEXT
 
 **`domain_organisations`** — domain ↔ org membership
 **`domain_lists`** — saved domain lists with JSON domain array (auto lists: "All Domains (auto)", "No-TLS Domains (auto)")
-**`domain_extra`** — keyed blob store (chain, cipher_enum, group_enum, CDN, DNS, Shodan, ssllabs, dns_status)
+**`domain_extra`** — keyed blob store (chain, cipher_enum, group_enum, tls12_groups, CDN, DNS, Shodan, ssllabs, dns_status)
 **`raw_scans`** — raw probe results per port per domain per run
 **`users`**, **`user_domain_lists`**, **`user_organisations`**, **`user_communities`** — RBAC tables
 **`roadmaps`** — saved roadmap results

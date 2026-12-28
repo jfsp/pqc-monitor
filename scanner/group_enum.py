@@ -405,3 +405,247 @@ def probe_negative_control(domain: str, port: int = 443,
     }
     fps = [n for n, v in verdicts.items() if v == "offered"]
     return {"sound": not fps, "false_positives": fps, "verdicts": verdicts}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TLS 1.2 ECDHE curves
+# ══════════════════════════════════════════════════════════════════════════════
+#
+# In TLS 1.2 the ECDHE curve is not part of the cipher-suite name and is not
+# visible to the ssl module, so the CBOM could only say "ECDHE". This finds
+# the curves a server ACCEPTS for TLS 1.2 ECDHE (RFC 8422):
+#
+#   ClientHello: TLS 1.2, ECDHE cipher suites only, supported_groups = [G]
+#   A server without G cannot use an ECC suite with us (RFC 8422 §5.1) and
+#   sends a fatal alert. A server with G sends ServerHello, Certificate and
+#   ServerKeyExchange; the ServerKeyExchange names the curve, which must be G.
+#
+#       ServerKeyExchange names G → G accepted
+#       fatal alert / other curve → not accepted
+#
+# Unlike the TLS 1.3 probe this reads past the Certificate message (a few KB),
+# but it still never completes the handshake. One first probe offering every
+# curve tells whether the server does TLS 1.2 ECDHE at all (and its preferred
+# curve); only then are the curves probed one by one. Direct TLS only: the
+# orchestrator calls this on the primary port, never over STARTTLS (mail
+# servers rate-limit, and up to 18 sessions per host would be too many).
+#
+# ECDSA-only servers: such a server may refuse a curve offered alone when it is
+# not its certificate's curve (RFC 8422 §5.1 lets it require the certificate
+# curve in supported_groups; OpenSSL does). When the first probe negotiated an
+# ECDSA suite, a refused curve G is retried with G first followed by all the
+# others: a server that follows the client's order then picks G if it has it
+# (another curve → G not accepted). For a server that applies its own order
+# (detected by offering every curve in reverse order and getting the same
+# choice), another curve leaves G inconclusive, not "unsupported".
+
+TLS12_EC_GROUPS: dict[str, int] = {
+    "secp256r1":        0x0017,
+    "secp384r1":        0x0018,
+    "secp521r1":        0x0019,
+    "x25519":           0x001D,
+    "x448":             0x001E,
+    "secp224r1":        0x0015,     # legacy, 112-bit
+    "brainpoolP256r1":  0x001A,     # RFC 7027
+    "brainpoolP384r1":  0x001B,
+    "brainpoolP512r1":  0x001C,
+}
+
+# ECDHE suites only, RSA and ECDSA authentication, modern first, then legacy
+# (CAMELLIA/ARIA common on European servers; 3DES/RC4 on old stacks).
+_TLS12_ECDHE_SUITES = (
+    0xC02B, 0xC02F, 0xC02C, 0xC030, 0xCCA9, 0xCCA8,     # AES-GCM, ChaCha20
+    0xC0AC, 0xC0AD,                                     # ECDSA AES-CCM
+    0xC023, 0xC027, 0xC024, 0xC028,                     # AES-CBC SHA-2
+    0xC009, 0xC013, 0xC00A, 0xC014,                     # AES-CBC SHA-1
+    0xC05C, 0xC060, 0xC05D, 0xC061,                     # ARIA-GCM
+    0xC072, 0xC076, 0xC073, 0xC077,                     # CAMELLIA-CBC
+    0xC008, 0xC012, 0xC007, 0xC011,                     # 3DES, RC4
+)
+_TLS12_SUITE_SET = frozenset(_TLS12_ECDHE_SUITES)
+_TLS12_ECDSA_SUITES = frozenset({
+    0xC02B, 0xC02C, 0xCCA9, 0xC0AC, 0xC0AD, 0xC023, 0xC024, 0xC009, 0xC00A,
+    0xC05C, 0xC05D, 0xC072, 0xC073, 0xC008, 0xC007,
+})
+_TLS12_MAX_HANDSHAKE = 128 * 1024        # stop reading after this many bytes
+_TLS12_DEADLINE_FACTOR = 2               # whole first flight within 2 × timeout
+
+
+@dataclass
+class Tls12GroupResult:
+    """TLS 1.2 ECDHE curves accepted by one endpoint."""
+    domain: str
+    port: int
+    timestamp: str
+    success: bool
+    error: Optional[str] = None
+    ecdhe_supported: bool = False     # any TLS 1.2 ECDHE handshake possible
+    preferred_group: str = ""         # chosen when every curve is offered
+    offered_groups: list = field(default_factory=list)
+    unsupported_groups: list = field(default_factory=list)
+    inconclusive_groups: list = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def _build_tls12_client_hello(host: str, group_ids) -> bytes:
+    """TLS 1.2 ClientHello: ECDHE suites only, supported_groups = group_ids."""
+    exts = b""
+    try:
+        socket.inet_aton(host)
+    except OSError:                                     # a name: send SNI
+        hb = host.encode("idna")
+        sni = struct.pack("!BH", 0, len(hb)) + hb
+        exts += _ext(0x0000, struct.pack("!H", len(sni)) + sni)
+    gl = b"".join(struct.pack("!H", g) for g in group_ids)
+    exts += _ext(0x000A, struct.pack("!H", len(gl)) + gl)          # supported_groups
+    exts += _ext(0x000B, bytes([1, 0]))                            # ec_point_formats: uncompressed
+    sigalgs = [0x0403, 0x0503, 0x0603,                             # ECDSA + SHA-2
+               0x0804, 0x0805, 0x0806,                             # RSA-PSS (rsae)
+               0x0401, 0x0501, 0x0601,                             # RSA PKCS#1 + SHA-2
+               0x0201, 0x0203]                                     # RSA / ECDSA + SHA-1 (legacy)
+    sa = b"".join(struct.pack("!H", s) for s in sigalgs)
+    exts += _ext(0x000D, struct.pack("!H", len(sa)) + sa)          # signature_algorithms
+    exts += _ext(0xFF01, b"\x00")                                  # renegotiation_info (empty)
+    suites = b"".join(struct.pack("!H", s) for s in _TLS12_ECDHE_SUITES)
+    body = (
+        struct.pack("!H", 0x0303)               # client_version = TLS 1.2
+        + os.urandom(32)                        # random
+        + b"\x00"                               # empty session_id
+        + struct.pack("!H", len(suites)) + suites
+        + bytes([1, 0])                         # compression: null
+        + struct.pack("!H", len(exts)) + exts
+    )
+    hs = bytes([1]) + struct.pack("!I", len(body))[1:] + body
+    return b"\x16\x03\x01" + struct.pack("!H", len(hs)) + hs
+
+
+def _tls12_server_curve(sock: socket.socket,
+                        deadline: float = float("inf")) -> tuple[str, Optional[int], int]:
+    """
+    Read the server's first flight up to ServerKeyExchange, all of it before
+    *deadline* (time.monotonic()) and within _TLS12_MAX_HANDSHAKE bytes.
+    Returns (kind, curve id, cipher suite): ('curve', id, suite) |
+    ('alert', None, 0) | ('other', None, 0).
+    """
+    buf = b""
+    suite = 0
+    total = 0
+    while total < _TLS12_MAX_HANDSHAKE:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise socket.timeout("TLS 1.2 probe deadline")
+        ctype, payload = _recv_record(sock, timeout=left)
+        total += len(payload) + 5
+        if ctype == 0x15:                                   # Alert
+            return "alert", None, 0
+        if ctype != 0x16:                                   # not Handshake
+            return "other", None, 0
+        buf += payload
+        while len(buf) >= 4:
+            mtype = buf[0]
+            mlen = int.from_bytes(buf[1:4], "big")
+            if len(buf) < 4 + mlen:
+                break                                       # message continues in next record
+            body, buf = buf[4:4 + mlen], buf[4 + mlen:]
+            if mtype == 2:                                  # ServerHello
+                if len(body) < 38 or body[0:2] != b"\x03\x03":
+                    return "other", None, 0
+                p = 35 + body[34]                           # after session_id
+                if p + 2 > len(body):
+                    return "other", None, 0
+                suite = struct.unpack("!H", body[p:p + 2])[0]
+                if suite not in _TLS12_SUITE_SET:
+                    return "other", None, 0
+            elif mtype == 12 and suite:                     # ServerKeyExchange
+                if len(body) >= 3 and body[0] == 3:         # named_curve
+                    return "curve", struct.unpack("!H", body[1:3])[0], suite
+                return "other", None, 0
+            elif mtype == 14:                               # ServerHelloDone, no SKE
+                return "other", None, 0
+    return "other", None, 0
+
+
+def _probe_tls12(host: str, port: int, group_ids,
+                 timeout: float) -> tuple[str, Optional[int], int]:
+    """One TLS 1.2 probe over _connect() (public addresses only, see
+    scanner/net.py): ('curve', id, suite) | ('alert', None, 0) |
+    ('inconclusive', None, 0)."""
+    try:
+        with _connect(host, port, timeout) as s:
+            s.sendall(_build_tls12_client_hello(host, group_ids))
+            kind, gid, suite = _tls12_server_curve(
+                s, time.monotonic() + _TLS12_DEADLINE_FACTOR * timeout)
+            if kind in ("curve", "alert"):
+                return kind, gid, suite
+            return "inconclusive", None, 0
+    except (socket.timeout, ConnectionError, OSError, ValueError) as e:
+        logger.debug("tls12 group probe %s:%d %s: %s", host, port,
+                     [hex(g) for g in group_ids], e)
+        return "inconclusive", None, 0
+
+
+def enumerate_tls12_groups(domain: str, port: int = 443, timeout: float = 6.0,
+                           groups: Optional[dict[str, int]] = None) -> Tls12GroupResult:
+    """
+    Enumerate the curves domain:port accepts for TLS 1.2 ECDHE.
+
+    A first probe offers every curve: an alert means no TLS 1.2 ECDHE at all
+    (success, nothing offered); no answer means the endpoint could not be
+    tested (success False). Then one probe per remaining curve.
+    """
+    groups = groups or TLS12_EC_GROUPS
+    by_id = {v: k for k, v in groups.items()}
+    result = Tls12GroupResult(
+        domain=domain, port=port,
+        timestamp=datetime.now(timezone.utc).isoformat(),
+        success=False,
+    )
+    all_ids = list(groups.values())
+    kind, gid, suite = _probe_tls12(domain, port, all_ids, timeout)
+    if kind == "inconclusive":
+        result.error = "no TLS 1.2 ECDHE response"
+        return result
+    result.success = True
+    if kind == "alert":
+        result.unsupported_groups = list(groups)
+        logger.info("TLS 1.2 groups %s:%d: no ECDHE", domain, port)
+        return result
+    if gid not in by_id:
+        # Picked a curve we did not offer: non-conformant, cannot enumerate.
+        result.success = False
+        result.error = f"server chose unoffered curve 0x{gid:04x}"
+        return result
+    result.ecdhe_supported = True
+    result.preferred_group = by_id[gid]
+    ecdsa_auth = suite in _TLS12_ECDSA_SUITES
+    client_order = False
+    if ecdsa_auth:
+        k2, g2, _ = _probe_tls12(domain, port, all_ids[::-1], timeout)
+        client_order = k2 == "curve" and g2 != gid
+
+    for name, g in groups.items():
+        if g == gid:
+            result.offered_groups.append(name)
+            continue
+        kind, got, _ = _probe_tls12(domain, port, [g], timeout)
+        if kind == "alert" and ecdsa_auth:
+            # May only mean "certificate curve missing": offer G first, then all.
+            kind, got, _ = _probe_tls12(domain, port,
+                                        [g] + [x for x in all_ids if x != g], timeout)
+            if kind == "curve" and got != g and not client_order:
+                kind = "inconclusive"
+        if kind == "curve" and got == g:
+            result.offered_groups.append(name)
+        elif kind in ("curve", "alert"):
+            if kind == "curve":
+                logger.debug("%s:%d TLS 1.2 curve %s → server chose 0x%04x",
+                             domain, port, name, got)
+            result.unsupported_groups.append(name)
+        else:
+            result.inconclusive_groups.append(name)
+
+    logger.info("TLS 1.2 groups %s:%d: %s (preferred %s)", domain, port,
+                ", ".join(result.offered_groups), result.preferred_group)
+    return result

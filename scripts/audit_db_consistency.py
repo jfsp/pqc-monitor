@@ -572,7 +572,8 @@ def check_quality(conn, st, rep: Report) -> None:
 # ── New sections G–J ──────────────────────────────────────────────────────────
 
 RUN_TABLES = ("raw_scans", "assessments", "domain_extra", "roadmaps")
-KNOWN_EXTRA_TYPES = ("cipher_enum", "chain", "cdn", "ssllabs", "dns_enum")
+KNOWN_EXTRA_TYPES = ("cipher_enum", "chain", "cdn", "ssllabs", "dns_enum",
+                     "group_enum", "dns_status", "tls12_groups")
 STUCK_RUN_HOURS = 24
 
 def _iso_utc(dt: datetime) -> str:

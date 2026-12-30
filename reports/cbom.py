@@ -402,6 +402,10 @@ _TLS_GROUPS = {
     "brainpoolP256r1": (0x001A, "ecdh", "brainpoolP256r1"),
     "brainpoolP384r1": (0x001B, "ecdh", "brainpoolP384r1"),
     "brainpoolP512r1": (0x001C, "ecdh", "brainpoolP512r1"),
+    # TLS 1.3 code points for the same curves (RFC 8734)
+    "brainpoolP256r1tls13": (0x001F, "ecdh", "brainpoolP256r1"),
+    "brainpoolP384r1tls13": (0x0020, "ecdh", "brainpoolP384r1"),
+    "brainpoolP512r1tls13": (0x0021, "ecdh", "brainpoolP512r1"),
     "ffdhe2048": (0x0100, "ffdhe", 2048),
     "ffdhe3072": (0x0101, "ffdhe", 3072),
     "ffdhe4096": (0x0102, "ffdhe", 4096),

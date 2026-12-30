@@ -101,6 +101,7 @@ copy it to `/etc/systemd/system/` and `systemctl daemon-reload` by hand.
 | Unreleased | **CBOM export** per organisation (CycloneDX 1.6 default / 1.7): `reports/cbom.py`, `GET /app/api/organisations/<id>/cbom`, `pqc_monitor.py cbom`, permission `cbom.export`; `/api/organisations` returns community orgs to community managers (+ `domains` for non-admins) |
 | Unreleased | **Algorithm search** over an org's CBOM: `reports/algo_search.py`, `GET /app/api/organisations/<id>/algorithms`, `pqc_monitor.py algo-search` (CSV, `--all-orgs`), Algorithms tab, `docs/CBOM-algorithm-search.md`; CBOM certificate occurrences name the certificate role |
 | Unreleased | **TLS 1.2 ECDHE curve enumeration** (`enumerate_tls12_groups()`, `domain_extra['tls12_groups']`, inventory only, no score change); CBOM renders TLS 1.2 groups, brainpool curves, `secp224r1` |
+| Unreleased | Group enumeration: `ffdhe4096`, brainpool TLS 1.3 groups (§2.12g) |
 | 1.12.0 | Time-based **Trends** (`data/trends.py`: calendar buckets, auto granularity, snapshot/activity, org/community scope, RBAC fix, result cache, covering index `idx_assessments_trend`); DB-driven scheduler (`next_run` source of truth, APScheduler removed); no-TLS monthly rescan + `dns_status`; throttled SSL Labs sweep (inline scan lookup removed); domain detail screen (`#domain/<name>`); dashboard loading state; fix: IP-address SANs dropped the domain's result; fix: `/api/domain` never returned `group_enum` |
 
 ### 2.8 — v1.8.0 detail
@@ -1018,6 +1019,21 @@ the elliptic curves offered).
 3. Algorithms tab → search `1.2.840.10045.3.1.7`: TLS 1.2-only servers now
    show `ECDH-P-256` with `offered TLS 1.2 ECDHE group`.
 
+### 2.12g — Unreleased: fixes from the www.bde.es comparison (2026-12-28)
+
+PQC-Monitor's view of `www.bde.es` was compared with testssl.sh 3.2 and SSL Labs
+on 2026-12-28. Each difference is fixed in its own delta (3–6, after the TLS 1.2
+curve delta).
+
+- **Groups (delta 3).** SSL Labs listed `ffdhe4096` first in the server's order;
+  `GROUPS` stopped at `ffdhe3072`. Added `ffdhe4096` (0x0102, RFC 7919) and the
+  TLS 1.3 brainpool groups `brainpoolP256r1tls13` / `P384r1tls13` /
+  `P512r1tls13` (0x001F–0x0021, RFC 8734; TLS 1.2 uses 0x001A–0x001C). 19 probes
+  per domain instead of 15 (§8.3a). The CBOM maps them to the same curve
+  components as the TLS 1.2 code points. `ffdhe6144`/`ffdhe8192` are still not
+  probed. `tests/test_group_enum_openssl35.py` runs OpenSSL 3.5 servers whose
+  group list is set through `OPENSSL_CONF` (skipped on OpenSSL < 3.5).
+
 ### 2.13 — Production actions taken on the live DB (v1.10.0 session)
 
 1. Ran `fix_mx_entries.py` — repaired malformed `domain` keys
@@ -1067,7 +1083,7 @@ python3 scripts/reassess_all.py --rescan --only-missing-groups --workers 2 --sle
 
 - `--only-missing-groups` treats a **failed** `group_enum` blob as missing, so
   errored domains are retried rather than silently masked.
-- Keep `--workers` low (e2-micro). Group enum adds ~15 TCP connections/domain.
+- Keep `--workers` low (e2-micro). Group enum adds ~19 TCP connections/domain.
 - If too slow, trim `GROUPS` in `scanner/group_enum.py` to the 8 PQC entries
   plus a classical sentinel or two — the classical groups are informational and
   not load-bearing for the score.
@@ -1616,7 +1632,7 @@ Fix: move cipher strings to a JSON data file. See §10 T1-1.
 only content since delta 27). New views should use
 `static/` + Jinja2 templates.
 
-### 8.3a Group enumeration adds ~15 TCP connections per domain
+### 8.3a Group enumeration adds ~19 TCP connections per domain
 
 `scanner/group_enum.py` opens one connection per candidate group. On a large
 estate this is the dominant new scan cost. If it hurts, trim `GROUPS` to the

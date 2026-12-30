@@ -9,6 +9,11 @@ This project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Group enumeration also probes `ffdhe4096` (RFC 7919) and the TLS 1.3 brainpool
+  groups `brainpoolP256r1tls13`, `brainpoolP384r1tls13` and `brainpoolP512r1tls13`
+  (RFC 8734): 19 probes per domain instead of 15. A server whose first choice was
+  `ffdhe4096` showed only the groups after it. The CBOM maps them to the existing
+  curve and FFDHE components.
 - **Certificate Transparency providers.** The CT Monitor and the CT subdomain
   discovery search SSLMate Cert Spotter first and crt.sh when it fails.
   ctlogs.dev can be enabled (off by default, see its terms). New `ct:` section in

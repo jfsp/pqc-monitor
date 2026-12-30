@@ -34,7 +34,7 @@ Because we never complete the handshake, no local ML-KEM implementation is
 required. This works on any Python/OpenSSL, including stacks that cannot
 themselves perform a hybrid key exchange.
 
-Cost: one TCP connection + one flight per group (~15 groups → ~15 probes).
+Cost: one TCP connection + one flight per group (19 groups → 19 probes).
 
 STARTTLS services (SMTP 25/587, IMAP 143, POP3 110)
 ──────────────────────────────────────────────────
@@ -75,9 +75,14 @@ GROUPS: dict[str, int] = {
     "secp521r1":              0x0019,
     "x25519":                 0x001D,
     "x448":                   0x001E,
-    # Finite-field DH
+    # Brainpool for TLS 1.3 (RFC 8734; TLS 1.2 uses 0x001A-0x001C instead)
+    "brainpoolP256r1tls13":   0x001F,
+    "brainpoolP384r1tls13":   0x0020,
+    "brainpoolP512r1tls13":   0x0021,
+    # Finite-field DH (RFC 7919)
     "ffdhe2048":              0x0100,
     "ffdhe3072":              0x0101,
+    "ffdhe4096":              0x0102,
     # PQC hybrids (RFC 9370 / draft-kwiatkowski-tls-ecdhe-mlkem)
     "X25519MLKEM768":         0x11EC,
     "SecP256r1MLKEM768":      0x11EB,

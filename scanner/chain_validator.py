@@ -446,7 +446,10 @@ def _fetch_http_security_headers(domain: str, port: int = 443,
     result = {"has_hsts": False, "hsts_max_age": 0, "has_expect_ct": False}
     try:
         from scanner.net import https_head      # bounded in time
-        headers = https_head(domain, port, timeout, "PQCMonitor/1.0")
+        # follow redirects on the same host: "/" often redirects without
+        # the header, the page it redirects to carries it
+        headers = https_head(domain, port, timeout, "PQCMonitor/1.0",
+                             follow_same_host=3)
 
         hsts = headers.get("strict-transport-security", "")
         if hsts:

@@ -121,15 +121,34 @@ def _abort(conn: http.client.HTTPConnection):
             pass
 
 
-def https_head(host: str, port: int = 443, timeout: float = 8,
-               user_agent: str = "PQCMonitor/1.0") -> dict[str, str]:
-    """
-    HEAD / over TLS without certificate verification (the scanner assesses
-    the certificate separately). Returns the response headers with
-    lower-case names, or {} on any failure. The whole exchange ends at
-    *timeout*: http.client applies the timeout per recv, so a server
-    dripping header bytes used to keep it reading indefinitely.
-    """
+_REDIRECTS = frozenset({301, 302, 303, 307, 308})
+_MAX_PATH = 2048
+
+
+def _same_host_path(host: str, port: int, path: str, location: str):
+    """Path (and query) of *location* when it resolves to https://host:port,
+    else None. Another host, scheme or port is not followed: its HSTS header
+    would not apply to *host*. Paths with spaces, control or non-ASCII
+    characters are refused (they go into the request line)."""
+    from urllib.parse import urljoin, urlsplit
+    if not location:
+        return None
+    try:
+        u = urlsplit(urljoin(f"https://{host}:{port}{path}", location.strip()))
+        uport = u.port or 443
+    except ValueError:
+        return None
+    if (u.scheme != "https" or (u.hostname or "") != host.lower().rstrip(".")
+            or uport != port):
+        return None
+    p = (u.path or "/") + (f"?{u.query}" if u.query else "")
+    if len(p) > _MAX_PATH or any(not (0x21 <= ord(c) <= 0x7E) for c in p):
+        return None
+    return p
+
+
+def _head_once(host: str, port: int, timeout: float, user_agent: str,
+               path: str) -> tuple[int, dict[str, str]]:
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
@@ -141,12 +160,48 @@ def https_head(host: str, port: int = 443, timeout: float = 8,
     timer.daemon = True
     timer.start()
     try:
-        conn.request("HEAD", "/", headers={"Host": host, "User-Agent": user_agent})
+        conn.request("HEAD", path, headers={"Host": host, "User-Agent": user_agent})
         resp = conn.getresponse()
-        return {k.lower(): v for k, v in resp.getheaders()}
+        return resp.status, {k.lower(): v for k, v in resp.getheaders()}
     except Exception as e:
-        logger.debug("HEAD %s:%s: %s", host, port, e)
-        return {}
+        logger.debug("HEAD %s:%s%s: %s", host, port, path, e)
+        return 0, {}
     finally:
         timer.cancel()
         conn.close()
+
+
+def https_head(host: str, port: int = 443, timeout: float = 8,
+               user_agent: str = "PQCMonitor/1.0",
+               follow_same_host: int = 0) -> dict[str, str]:
+    """
+    HEAD / over TLS without certificate verification (the scanner assesses
+    the certificate separately). Returns the response headers with
+    lower-case names, or {} on any failure. The whole exchange ends at
+    *timeout*: http.client applies the timeout per recv, so a server
+    dripping header bytes used to keep it reading indefinitely.
+
+    *follow_same_host*: follow up to that many redirects that stay on
+    https://host:port, while the response carries no
+    Strict-Transport-Security header, and return the headers of the last
+    response. A browser records HSTS from any HTTPS response of the host,
+    and many sites answer / with a redirect that has none (RFC 6797 §8.1).
+    *timeout* bounds all requests together.
+    """
+    deadline = time.monotonic() + timeout
+    path, headers = "/", {}
+    for _ in range(max(0, int(follow_same_host)) + 1):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        status, h = _head_once(host, port, left, user_agent, path)
+        if not h:
+            break
+        headers = h
+        if status not in _REDIRECTS or "strict-transport-security" in h:
+            break
+        nxt = _same_host_path(host, port, path, h.get("location", ""))
+        if nxt is None:
+            break
+        path = nxt
+    return headers

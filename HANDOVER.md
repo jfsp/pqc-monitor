@@ -102,6 +102,7 @@ copy it to `/etc/systemd/system/` and `systemctl daemon-reload` by hand.
 | Unreleased | **Algorithm search** over an org's CBOM: `reports/algo_search.py`, `GET /app/api/organisations/<id>/algorithms`, `pqc_monitor.py algo-search` (CSV, `--all-orgs`), Algorithms tab, `docs/CBOM-algorithm-search.md`; CBOM certificate occurrences name the certificate role |
 | Unreleased | **TLS 1.2 ECDHE curve enumeration** (`enumerate_tls12_groups()`, `domain_extra['tls12_groups']`, inventory only, no score change); CBOM renders TLS 1.2 groups, brainpool curves, `secp224r1` |
 | Unreleased | Group enumeration: `ffdhe4096`, brainpool TLS 1.3 groups (§2.12g) |
+| Unreleased | Fix: HSTS behind a same-host redirect reported as missing (§2.12g) |
 | 1.12.0 | Time-based **Trends** (`data/trends.py`: calendar buckets, auto granularity, snapshot/activity, org/community scope, RBAC fix, result cache, covering index `idx_assessments_trend`); DB-driven scheduler (`next_run` source of truth, APScheduler removed); no-TLS monthly rescan + `dns_status`; throttled SSL Labs sweep (inline scan lookup removed); domain detail screen (`#domain/<name>`); dashboard loading state; fix: IP-address SANs dropped the domain's result; fix: `/api/domain` never returned `group_enum` |
 
 ### 2.8 — v1.8.0 detail
@@ -1033,6 +1034,18 @@ curve delta).
   components as the TLS 1.2 code points. `ffdhe6144`/`ffdhe8192` are still not
   probed. `tests/test_group_enum_openssl35.py` runs OpenSSL 3.5 servers whose
   group list is set through `OPENSSL_CONF` (skipped on OpenSSL < 3.5).
+
+- **HSTS (delta 4).** Some sites might answer `HEAD /` with 301 to another location and no
+  `Strict-Transport-Security`; then another location sends `max-age=31536000;
+  includeSubDomains`. `https_head()` read only the first response, so the domain
+  got a false "no HSTS" finding. `net.https_head(..., follow_same_host=N)` follows
+  up to N redirects (301/302/303/307/308) that stay on `https://host:port` while no
+  HSTS header has been seen, within the same overall timeout. Another host, scheme
+  or port is not followed: its header would not apply to the scanned host
+  (RFC 6797 §8.1). Paths with spaces, control or non-ASCII characters and paths
+  over 2 KB are refused. `chain_validator` uses N = 3; `cdn_detector` keeps 0 (it
+  fingerprints the first response). The finding changes only after a rescan:
+  `has_hsts` is stored in the `chain` blob. Tests: `tests/test_hsts_redirect.py`.
 
 ### 2.13 — Production actions taken on the live DB (v1.10.0 session)
 

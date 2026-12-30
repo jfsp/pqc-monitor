@@ -111,6 +111,10 @@ This project uses [Semantic Versioning](https://semver.org/).
   lists the domains not scanned and names `scanning.allow_private_addresses`.
 
 ### Fixed
+- **HSTS was reported missing on sites that redirect `/`.** The header check read
+  only the response to `HEAD /`; when that is a redirect without the header, the domain got a "no HSTS" finding. Redirects that
+  stay on the same host, scheme and port are now followed (at most 3, within the
+  same timeout). Takes effect when a domain is rescanned.
 - **Certificates with the final PQC OIDs were classified as classical.** The CT
   Monitor only knew draft and test OIDs. It now recognises ML-DSA (RFC 9881),
   SLH-DSA and HashSLH-DSA (RFC 9909), ML-KEM (RFC 9935), HSS/LMS and XMSS (RFC 9802)

@@ -476,7 +476,7 @@ footer {
         <div class="panel-header"><div class="panel-title">Manual Scan</div></div>
         <div class="panel-body">
           <div style="color:var(--muted);font-size:0.8rem;margin-bottom:1rem">Enter domains to scan (one per line):</div>
-          <textarea id="scan-domains" placeholder="example.com&#10;bank.es&#10;healthcare.de"></textarea>
+          <textarea id="scan-domains" placeholder="example.com&#10;bank.example&#10;hospital.example"></textarea>
           <div class="form-row" style="margin-top:0.75rem">
             <input type="text" id="scan-sector" placeholder="Sector (optional)" style="flex:1">
             <input type="text" id="scan-region" placeholder="Region (optional)" style="flex:1">
@@ -660,7 +660,7 @@ footer {
           No active scanning — passive CT log analysis only.
         </p>
         <div class="form-row">
-          <textarea id="ct-domains" placeholder="example.com&#10;bank.es&#10;healthcare.de" style="flex:1;min-height:80px"></textarea>
+          <textarea id="ct-domains" placeholder="example.com&#10;bank.example&#10;hospital.example" style="flex:1;min-height:80px"></textarea>
         </div>
         <button class="btn" id="btn-ct-run" onclick="runCTMonitor()">Run CT Monitor</button>
         <div id="ct-run-alert" class="alert" style="margin-top:1rem;white-space:pre-line"></div>

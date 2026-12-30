@@ -652,7 +652,7 @@ def ct_monitor_cmd(ctx, domains, domain, fetch_pem, max_certs, output):
     Examples:
       pqc_monitor.py ct-monitor --domain example.com
       pqc_monitor.py ct-monitor --domains domains.txt
-      pqc_monitor.py ct-monitor --domain bancosantander.es -o ct_results.json
+      pqc_monitor.py ct-monitor --domain example.com -o ct_results.json
     """
     print(DISCLAIMER)
     cfg = ctx.obj["config"]
@@ -742,7 +742,7 @@ def roadmap_cmd(ctx, run_id, domain, fmt, output, save):
 
     Examples:
       pqc_monitor.py roadmap
-      pqc_monitor.py roadmap --domain bancosantander.es --format text
+      pqc_monitor.py roadmap --domain example.com --format text
       pqc_monitor.py roadmap --run-id abc12345 --format json -o roadmap.json --save
     """
     cfg = ctx.obj["config"]

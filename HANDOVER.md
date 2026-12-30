@@ -61,6 +61,14 @@ files/changed.py
 ```
 Types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`
 
+**No tested sites in the repository.** Live sites used for testing in a session
+are never named in commits, code, comments, tests, help texts or documentation.
+Describe observations in general terms ("During testing it has been observed
+that some sites…") and use reserved names (RFC 2606: `example.com`,
+`bank.example`, `a.example`) in examples and tests. Generic, well-known sites
+(e.g. `www.google.com`, `www.cloudflare.com`) may be used where a reachable host
+is needed.
+
 ### Deployment Workflow
 
 ```bash
@@ -389,7 +397,7 @@ any real server.
 
 Consequence: **`has_pqc` was `False` for every domain in the database,
 regardless of the truth.** The entire historical PQC column is uninformative —
-not merely stale. Discovered because `www.bportugal.pt` showed "not PQC" while
+not merely stale. Discovered because a production domain showed "not PQC" while
 testssl/SSL Labs both reported `X25519MLKEM768`.
 
 #### Design decision: offered, not negotiated

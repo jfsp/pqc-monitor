@@ -9,7 +9,7 @@ path (scanner.tls_probe / scanner.cipher_enum) — not a reimplementation.
 Run manually or from CI; NOT wired into app startup.
 
   python3 scripts/pqc_selftest.py                 # default reference hosts
-  python3 scripts/pqc_selftest.py www.bportugal.pt example.com
+  python3 scripts/pqc_selftest.py www.google.com www.cloudflare.com
   python3 scripts/pqc_selftest.py --testssl       # cross-check vs testssl.sh
   python3 scripts/pqc_selftest.py --json          # machine-readable output
 

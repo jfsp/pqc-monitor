@@ -1647,7 +1647,7 @@ loadUsers();
     <div class="modal-body">
       <div id="modal-org-alert" class="alert"></div>
       <label>Name *</label>
-      <input type="text" id="f-org-name" placeholder="e.g. Banco Santander" style="width:100%;margin-bottom:.75rem">
+      <input type="text" id="f-org-name" placeholder="e.g. Example Bank" style="width:100%;margin-bottom:.75rem">
       <label>Sector</label>
       <input type="text" id="f-org-sector" placeholder="e.g. Financial Services" style="width:100%;margin-bottom:.75rem">
       <label>Region</label>

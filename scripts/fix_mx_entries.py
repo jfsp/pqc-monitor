@@ -14,7 +14,7 @@ This script repairs BOTH places:
 1. The `domain` primary-key column across every domain-keyed table:
      raw_scans, assessments, ct_queries, ct_certificates, domain_extra,
      roadmaps, domain_organisations
-   e.g. "5 smtp.bde.es"  → "smtp.bde.es"
+   e.g. "5 smtp.bank.example"  → "smtp.bank.example"
         "20 mail01.x.it" → "mail01.x.it"
    Unrecoverable values (no hostname at all, e.g. "primary DNS domain" or a
    lone "5") are DELETED — they can never be a valid scan target.
@@ -24,7 +24,7 @@ This script repairs BOTH places:
 
 Collision handling for the domain column
 ─────────────────────────────────────────
-If normalising "5 smtp.bde.es" → "smtp.bde.es" and a correct "smtp.bde.es"
+If normalising "5 smtp.bank.example" → "smtp.bank.example" and a correct "smtp.bank.example"
 row ALREADY exists in that table, renaming would collide. In that case the
 malformed row is DELETED (the correct row already has good data), so the
 DB is left clean either way. --dry-run reports which rows rename, merge

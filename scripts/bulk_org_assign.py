@@ -13,7 +13,7 @@ A domain D matches TLD pattern T when:
   - D ends with ".<T>"  (any subdomain of T at any depth)
 
 Example:
-  --tld bde.es  matches  bde.es, www.bde.es, api.bde.es, mail.bde.es
+  --tld bank.example  matches  bank.example, www.bank.example, api.bank.example, mail.bank.example
 
 Domain sources searched (union, deduplicated):
   1. assessments table  — every domain ever scanned
@@ -27,23 +27,23 @@ Usage examples
 --------------
   # Dry run — show what would be assigned without writing anything
   python3 scripts/bulk_org_assign.py \\
-      --tld bde.es \\
-      --org "Banco de España" \\
+      --tld bank.example \\
+      --org "Example Bank" \\
       --sector "Financial Services" \\
       --region "EU/Spain" \\
       --dry-run
 
   # Live run with default config
   python3 scripts/bulk_org_assign.py \\
-      --tld bde.es \\
-      --org "Banco de España" \\
+      --tld bank.example \\
+      --org "Example Bank" \\
       --sector "Financial Services" \\
       --region "EU/Spain"
 
   # Multiple TLDs for the same org in one command
   python3 scripts/bulk_org_assign.py \\
-      --tld bde.es --tld bancodeespana.es \\
-      --org "Banco de España" \\
+      --tld bank.example --tld bank-group.example \\
+      --org "Example Bank" \\
       --sector "Financial Services" \\
       --region "EU/Spain"
 
@@ -173,7 +173,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--tld", metavar="TLD", action="append", required=True,
-        help="TLD/apex domain to match (e.g. bde.es). Repeat for multiple.",
+        help="TLD/apex domain to match (e.g. bank.example). Repeat for multiple.",
     )
     parser.add_argument("--org",    required=True, help="Organisation name (created if absent)")
     parser.add_argument("--sector", default="",    help="Sector label (e.g. 'Financial Services')")

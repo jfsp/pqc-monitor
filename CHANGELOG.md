@@ -33,6 +33,8 @@ This project uses [Semantic Versioning](https://semver.org/).
   An invalid value deletes nothing.
 
 ### Changed
+- Documentation, CLI help, script usage examples and form placeholders use
+  reserved example names (RFC 2606) instead of real organisations' domains.
 - **Score:** a domain whose PQC group is offered but not selected for a browser's
   ClientHello gets a MEDIUM finding, and its PQC score component is 60 instead of
   95 (no PQC offered: 30). `has_pqc` is unchanged. Scores of such domains drop at

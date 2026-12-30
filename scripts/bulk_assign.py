@@ -20,7 +20,7 @@ Usage examples
     python3 scripts/bulk_assign.py --region Europe --community "EU Finance" --file orgs.txt
 
 # Read org names from stdin (one per line):
-    echo -e "Banco Santander\\nBBVA\\nCaixaBank" | python3 scripts/bulk_assign.py --region Europe
+    echo -e "Example Bank\\nOther Bank\\nThird Bank" | python3 scripts/bulk_assign.py --region Europe
 
 # Dry-run (see what would change without writing):
     python3 scripts/bulk_assign.py --region Europe --file orgs.txt --dry-run

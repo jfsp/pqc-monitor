@@ -118,7 +118,7 @@ not already exist.
 
 | Flag | Required | Description |
 |------|----------|-------------|
-| `--tld TLD` | Yes (repeatable) | Apex domain to match (e.g. `bde.es`) |
+| `--tld TLD` | Yes (repeatable) | Apex domain to match (e.g. `bank.example`) |
 | `--org NAME` | Yes | Organisation name — created if absent |
 | `--sector TEXT` | — | Sector label (e.g. `Financial Services`) |
 | `--region TEXT` | — | Region label (e.g. `EU/Spain`) |
@@ -134,23 +134,23 @@ not already exist.
 ```bash
 # Preview — no changes written
 python3 scripts/bulk_org_assign.py \
-    --tld bde.es \
-    --org "Banco de España" \
+    --tld bank.example \
+    --org "Example Bank" \
     --sector "Financial Services" \
     --region "EU/Spain" \
     --dry-run
 
 # Live assign
 python3 scripts/bulk_org_assign.py \
-    --tld bde.es \
-    --org "Banco de España" \
+    --tld bank.example \
+    --org "Example Bank" \
     --sector "Financial Services" \
     --region "EU/Spain"
 
 # Multiple TLDs for the same org
 python3 scripts/bulk_org_assign.py \
-    --tld bde.es --tld bancodeespana.es \
-    --org "Banco de España" \
+    --tld bank.example --tld bank-group.example \
+    --org "Example Bank" \
     --sector "Financial Services" \
     --region "EU/Spain"
 
@@ -175,7 +175,7 @@ Checks Shodan and DNSDumpster integration against a live domain.
 ```bash
 python3 scripts/diagnose.py \
     --config config/config.yaml \
-    --domain bde.es
+    --domain example.com
 ```
 
 Reports:

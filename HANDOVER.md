@@ -104,6 +104,7 @@ copy it to `/etc/systemd/system/` and `systemctl daemon-reload` by hand.
 | Unreleased | Group enumeration: `ffdhe4096`, brainpool TLS 1.3 groups (§2.12g) |
 | Unreleased | Fix: HSTS behind a same-host redirect reported as missing (§2.12g) |
 | Unreleased | Fix: Key column always "—" (§2.12g) |
+| Unreleased | **PQC offered but not selected for browsers**: probe, MEDIUM finding, lower score (§2.12g) |
 | 1.12.0 | Time-based **Trends** (`data/trends.py`: calendar buckets, auto granularity, snapshot/activity, org/community scope, RBAC fix, result cache, covering index `idx_assessments_trend`); DB-driven scheduler (`next_run` source of truth, APScheduler removed); no-TLS monthly rescan + `dns_status`; throttled SSL Labs sweep (inline scan lookup removed); domain detail screen (`#domain/<name>`); dashboard loading state; fix: IP-address SANs dropped the domain's result; fix: `/api/domain` never returned `group_enum` |
 
 ### 2.8 — v1.8.0 detail
@@ -398,6 +399,8 @@ browsers negotiate different groups against the same server — so it is not a
 stable measure of server readiness. Grading is therefore based on the groups the
 server **offers**. `pqc_grading_basis` records which basis was used
 (`"offered"` = authoritative; `"negotiated"` = fallback, no group_enum data).
+Since 2026-12-28 the score also takes into account whether a browser's
+ClientHello gets the PQC group (§2.12g, delta 6); `has_pqc` is still "offered".
 
 #### Why a raw ClientHello, and not the `ssl` module
 
@@ -1055,6 +1058,66 @@ curve delta).
   between 2026-07-12 and delta 01 have `key_types` only after
   `scripts/backfill_services_assessed.py` (§8.8 #1). Tests: `tests/test_key_column.py`.
 
+- **PQC offered but not selected (delta 6).** `www.bde.es` offers
+  `X25519MLKEM768`, but its order is ffdhe4096, ffdhe3072, ffdhe2048, secp384r1,
+  secp256r1, X25519MLKEM768, x25519: every SSL Labs client simulation, Chrome 131
+  included, negotiates secp384r1. PQC-Monitor graded it "PQC: yes" (95) because it
+  grades on *offered* groups (§2.11), which stays the basis for `has_pqc`.
+  - `group_enum.probe_browser_selection()` runs inside `enumerate_groups()` when a
+    PQC group is offered, direct TLS only (not over STARTTLS: mail clients are not
+    browsers, and mail servers rate-limit). Three connections:
+    1. `key_share`: Chrome 131+'s `supported_groups` (X25519MLKEM768, x25519,
+       secp256r1, secp384r1; GREASE left out) with real key shares for
+       X25519MLKEM768 and x25519. The ServerHello names the group used, or a
+       HelloRetryRequest names the one the server wants instead. This is what
+       a browser gets.
+    2. `hello_retry`: the same list with an empty key_share. Used when probe 1
+       gets no answer.
+    3. The list reversed, empty key_share: the same choice as probe 2 means the
+       server applies its own order. Run only when at least two browser groups
+       are offered.
+  - The ML-KEM-768 encapsulation key is random coefficients below q = 3329
+    (ByteEncode12, 1152 bytes) plus a random 32-byte seed. It passes the FIPS 203
+    §7.2 modulus check, so the server encapsulates to it. There is no
+    decapsulation key, and the handshake is never completed. The X25519MLKEM768
+    share is the ML-KEM key followed by X25519 (draft-ietf-tls-ecdhe-mlkem).
+    Verified against OpenSSL 3.5.9: the server answers with a real ServerHello
+    (1,210 bytes).
+  - New `group_enum` blob fields: `browser_group`, `browser_group_basis`
+    (`key_share` | `hello_retry`), `browser_hrr_group`, `server_group_order`
+    (True = the server's own order) and `pqc_selected` (None = not probed or no
+    answer).
+  - Assessor: when `pqc_selected` is False, the domain gets a **MEDIUM** `pqc`
+    finding ("Server offers X but selects Y for a browser's ClientHello …"), and
+    the PQC part of the score is `SCORE_PQC_NOT_SELECTED` = 60 instead of 95 (no
+    PQC offered stays at 30). The value is a judgement call and can be changed in
+    `scanner/crypto_assessor.py`. `has_pqc` stays true. Blobs without the field
+    (scanned earlier) keep 95.
+  - CBOM: service properties `pqc-monitor:browser-selected-group` and
+    `pqc-monitor:pqc-selected-by-browser`. The TLS details show "Selected for a
+    browser's ClientHello: …".
+  - **Score drift.** Scores of affected domains drop after their next rescan, by
+    (95 − 60) / number of score components, typically 4–9 points. Trends show a
+    step at the first monthly rescan. As with §2.14, this is a change in what is
+    measured, not a regression by the organisation: mention it in reports that
+    span the boundary. A score-only reassessment does not change anything until
+    the domain has been rescanned.
+  - Lab observation (OpenSSL 3.5.9): TLS 1.3 groups follow the server's tuple
+    order whether or not `Options = ServerPreference` is set. Within one tuple
+    (`a:b:c`), the server takes a group the client sent a key share for, so
+    probe 2 alone would be wrong there (`secp384r1:X25519MLKEM768:x25519` → HRR
+    secp384r1, but Chrome gets X25519MLKEM768). This is why probe 1 decides.
+  - Not covered: Firefox also sends ffdhe2048/ffdhe3072, so a server that ranks
+    FFDHE first can give Firefox a different group than Chrome. Only the Chrome
+    list is probed.
+  - Open: `roadmap/generator.py` treats `has_pqc` as done, so its plan has no
+    "rank ML-KEM first" step. The finding (category `pqc`, MEDIUM) is listed but
+    produces no roadmap item.
+  - Tests: `tests/test_pqc_selection.py` (OpenSSL 3.5 servers in child processes
+    with the order of some sites, PQC first and one tuple; a fake client-order
+    server; assessor; CBOM).
+  - Cost: +3 connections per domain that offers PQC.
+
 ### 2.13 — Production actions taken on the live DB (v1.10.0 session)
 
 1. Ran `fix_mx_entries.py` — repaired malformed `domain` keys
@@ -1273,7 +1336,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW)
-├── tests/                  # 775 tests (597 at v1.12.0 + 178 since);
+├── tests/                  # 835 tests (597 at v1.12.0 + 238 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -2489,7 +2552,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **775 tests** (597 at v1.12.0 + 178 added since). All pass
+Current suite: **835 tests** (597 at v1.12.0 + 238 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

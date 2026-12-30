@@ -1853,6 +1853,7 @@ function renderDomainFull() {
       Key-exchange groups <span style="color:var(--muted);font-size:.72rem">(offered by server — client-independent)</span>:
       ${(ge.offered_groups||[]).map(g=>`<span style="font-family:var(--font-mono);font-size:.72rem;padding:.1rem .4rem;margin-right:.3rem;border-radius:3px;background:rgba(255,255,255,.06);color:${_isPqcGroup(g)?'#a78bfa':'var(--text)'};border:1px solid ${_isPqcGroup(g)?'#a78bfa':'transparent'}">${esc(g)}</span>`).join('') || '<span style="color:var(--muted)">none</span>'}
       ${(ge.pqc_groups||[]).length ? `<div style="color:#a78bfa;font-size:.75rem;margin-top:.4rem">✓ Post-quantum key exchange offered${ge.hybrid_only?' (hybrid)':' — pure ML-KEM, hybrid preferred'}</div>` : '<div style="color:var(--muted);font-size:.75rem;margin-top:.4rem">No post-quantum group offered</div>'}
+      ${ge.browser_group ? `<div style="font-size:.75rem;margin-top:.3rem">Selected for a browser's ClientHello: <span style="font-family:var(--font-mono);color:${_isPqcGroup(ge.browser_group)?'#a78bfa':'var(--moderate)'}">${esc(ge.browser_group)}</span>${(ge.pqc_selected===false)?' <span style="color:var(--moderate)">— post-quantum offered but not used by browsers</span>':''}</div>` : ''}
     </div>` : '';
 
   body.innerHTML = `

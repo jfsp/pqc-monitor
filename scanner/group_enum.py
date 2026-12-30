@@ -145,6 +145,14 @@ class GroupEnumResult:
     tls13_supported: bool = False
     starttls: Optional[str] = None   # "smtp" / "imap" / "pop3" when probed via STARTTLS
 
+    # What a browser gets (probe_browser_selection; direct TLS, PQC offered).
+    # None = not probed or no answer.
+    browser_group: Optional[str] = None       # group used for a Chrome-like ClientHello
+    browser_group_basis: Optional[str] = None # "key_share" (real shares) | "hello_retry"
+    browser_hrr_group: Optional[str] = None   # chosen from the browser list, no key share
+    server_group_order: Optional[bool] = None # True: server's own order; False: client's
+    pqc_selected: Optional[bool] = None       # browser_group is a PQC group
+
     def to_dict(self) -> dict:
         return asdict(self)
 
@@ -155,10 +163,13 @@ def _ext(ext_type: int, body: bytes) -> bytes:
     return struct.pack("!HH", ext_type, len(body)) + body
 
 
-def _build_client_hello(host: str, group_id, cipher_suites=(0x1301,)) -> bytes:
+def _build_client_hello(host: str, group_id, cipher_suites=(0x1301,),
+                        key_shares=()) -> bytes:
     """TLS 1.3 ClientHello offering *group_id* (one id, or a list of ids in
     preference order) and an EMPTY key_share. *cipher_suites* defaults to
-    TLS_AES_128_GCM_SHA256; cipher_enum passes one suite at a time."""
+    TLS_AES_128_GCM_SHA256; cipher_enum passes one suite at a time.
+    *key_shares*: (group id, key_exchange bytes) entries to send instead of
+    the empty key_share (probe_browser_selection)."""
     gids = [group_id] if isinstance(group_id, int) else list(group_id)
     suites = b"".join(struct.pack("!H", c) for c in cipher_suites)
     # Extension: server_name (SNI) — omit for IP literals.
@@ -181,7 +192,8 @@ def _build_client_hello(host: str, group_id, cipher_suites=(0x1301,)) -> bytes:
     exts += _ext(0x000A, struct.pack("!H", len(gl)) + gl)
 
     # key_share: EMPTY client_shares → forces HelloRetryRequest if group is supported
-    exts += _ext(0x0033, struct.pack("!H", 0))
+    ks = b"".join(struct.pack("!HH", g, len(k)) + k for g, k in key_shares)
+    exts += _ext(0x0033, struct.pack("!H", len(ks)) + ks)
 
     # signature_algorithms (required by RFC 8446 for certificate auth)
     sigalgs = [0x0403, 0x0503, 0x0603,          # ECDSA P-256/384/521 + SHA2
@@ -279,12 +291,15 @@ def _connect(host: str, port: int, timeout: float,
 
 
 def _hello(host: str, port: int, gids, timeout: float,
-           starttls: Optional[str] = None) -> tuple[str, Optional[int]]:
+           starttls: Optional[str] = None, key_shares=(),
+           cipher_suites=(0x1301,)) -> tuple[str, Optional[int]]:
     """Send one ClientHello offering *gids*.
-    Returns ('alert', None) | ('selected', group id) | ('inconclusive', None)."""
+    Returns ('alert', None) | ('selected', group id) | ('inconclusive', None).
+    The group is the one a HelloRetryRequest asks for or, when *key_shares*
+    were sent, the one the ServerHello used."""
     try:
         with _connect(host, port, timeout, starttls) as s:
-            s.sendall(_build_client_hello(host, gids))
+            s.sendall(_build_client_hello(host, gids, cipher_suites, key_shares))
             ctype, payload = _recv_record(s)
             if ctype == 0x15:                     # Alert
                 # handshake_failure(40) / insufficient_security(71) → no common group
@@ -342,11 +357,14 @@ def _enumerate_by_preference(host: str, port: int, groups: dict[str, int],
 
 def enumerate_groups(domain: str, port: int = 443, timeout: float = 6.0,
                      groups: Optional[dict[str, int]] = None,
-                     starttls: Optional[str] = None) -> GroupEnumResult:
+                     starttls: Optional[str] = None,
+                     browser_probe: bool = True) -> GroupEnumResult:
     """
     Enumerate the key-exchange groups *offered* by domain:port.
 
-    Direct TLS: one TLS 1.3 ClientHello per candidate group. STARTTLS
+    Direct TLS: one TLS 1.3 ClientHello per candidate group, then (when a
+    PQC group is offered and *browser_probe*) probe_browser_selection(),
+    three more connections. STARTTLS
     (starttls="smtp" / "imap" / "pop3"): server-preference enumeration after
     the plaintext upgrade, see the module docstring. Never completes a
     handshake, so it needs no local PQC crypto support.
@@ -383,14 +401,112 @@ def enumerate_groups(domain: str, port: int = 443, timeout: float = 6.0,
         result.has_pqc_kem
         and all(g in HYBRID_GROUPS for g in result.pqc_groups)
     )
+    if result.has_pqc_kem and not starttls and browser_probe:
+        probe_browser_selection(domain, port, timeout, result)
 
     logger.info(
-        "Group enum %s:%d%s: %d offered (%s) — PQC: %s",
+        "Group enum %s:%d%s: %d offered (%s) — PQC: %s%s",
         domain, port, f" ({starttls} STARTTLS)" if starttls else "",
         len(result.offered_groups),
         ", ".join(result.offered_groups) or "none",
         ", ".join(result.pqc_groups) or "no",
+        f" — browser gets {result.browser_group}" if result.browser_group else "",
     )
+    return result
+
+
+# ── What a browser gets ──────────────────────────────────────────────────────
+#
+# Offering a PQC group is not enough: the server picks the group. A server
+# whose own order ranks a classical group that browsers also send (secp384r1,
+# x25519, ...) ahead of X25519MLKEM768 offers ML-KEM to the probe above, yet
+# never uses it with a browser. Two views, three connections:
+#
+#   1. key_share:   the browser's supported_groups AND its key shares
+#                   (X25519MLKEM768 + x25519, as Chrome sends them). The
+#                   ServerHello names the group used; a HelloRetryRequest names
+#                   the group the server wants instead (the browser then sends
+#                   that). This is what a browser gets.
+#   2. hello_retry: the same list with an empty key_share: the server's choice
+#                   from the list, without key shares weighing in (OpenSSL 3.5
+#                   prefers groups the client sent a share for). Used when 1
+#                   gets no answer.
+#   3. the list reversed, empty key_share: the same choice as 2 means the
+#      server applies its own order (server_group_order True), otherwise the
+#      client's.
+#
+# The ML-KEM-768 encapsulation key is 1152 bytes of random coefficients below
+# q = 3329 (ByteEncode12) plus a random 32-byte seed. It passes the FIPS 203
+# §7.2 input check, so the server encapsulates against it; there is no
+# decapsulation key, and the handshake is never completed.
+
+# Chrome 131+ supported_groups and key shares (GREASE omitted). Firefox sends
+# X25519MLKEM768 and x25519 first as well.
+BROWSER_GROUPS: tuple = ("X25519MLKEM768", "x25519", "secp256r1", "secp384r1")
+BROWSER_KEY_SHARES: tuple = ("X25519MLKEM768", "x25519")
+BROWSER_SUITES = (0x1301, 0x1302, 0x1303)
+_MLKEM_Q = 3329
+
+
+def _mlkem768_encaps_key() -> bytes:
+    """Well-formed ML-KEM-768 encapsulation key (k = 3): 768 coefficients
+    in [0, q) encoded with ByteEncode12, then a 32-byte seed rho."""
+    coeffs: list = []
+    while len(coeffs) < 3 * 256:
+        b = os.urandom(3 * 128)
+        for i in range(0, len(b), 3):
+            d1 = b[i] | ((b[i + 1] & 0x0F) << 8)
+            d2 = (b[i + 1] >> 4) | (b[i + 2] << 4)
+            coeffs.extend(d for d in (d1, d2) if d < _MLKEM_Q)
+    coeffs = coeffs[:3 * 256]
+    out = bytearray()
+    for i in range(0, len(coeffs), 2):
+        a, c = coeffs[i], coeffs[i + 1]
+        out += bytes((a & 0xFF, (a >> 8) | ((c & 0x0F) << 4), c >> 4))
+    return bytes(out) + os.urandom(32)
+
+
+def _browser_key_shares() -> list:
+    x25519 = os.urandom(32)
+    shares = {
+        # X25519MLKEM768: ML-KEM-768 encapsulation key first, then X25519
+        # (draft-ietf-tls-ecdhe-mlkem)
+        "X25519MLKEM768": _mlkem768_encaps_key() + os.urandom(32),
+        "x25519": x25519,
+    }
+    return [(GROUPS[g], shares[g]) for g in BROWSER_KEY_SHARES]
+
+
+def _group_name(gid: Optional[int]) -> Optional[str]:
+    if gid is None:
+        return None
+    return _GROUP_BY_ID.get(gid) or f"0x{gid:04X}"
+
+
+def probe_browser_selection(domain: str, port: int, timeout: float,
+                            result: GroupEnumResult) -> GroupEnumResult:
+    """Fill result.browser_* / server_group_order / pqc_selected (direct
+    TLS only). See the comment above."""
+    gids = [GROUPS[g] for g in BROWSER_GROUPS]
+    verdict, sel = _hello(domain, port, gids, timeout,
+                          key_shares=_browser_key_shares(),
+                          cipher_suites=BROWSER_SUITES)
+    ks_group = _group_name(sel) if verdict == "selected" else None
+    verdict, sel = _hello(domain, port, gids, timeout, cipher_suites=BROWSER_SUITES)
+    hrr_group = _group_name(sel) if verdict == "selected" else None
+    # the order only shows when at least two browser groups are offered
+    if hrr_group and sum(g in result.offered_groups for g in BROWSER_GROUPS) >= 2:
+        verdict, sel = _hello(domain, port, gids[::-1], timeout,
+                              cipher_suites=BROWSER_SUITES)
+        if verdict == "selected":
+            result.server_group_order = _group_name(sel) == hrr_group
+    result.browser_hrr_group = hrr_group
+    if ks_group:
+        result.browser_group, result.browser_group_basis = ks_group, "key_share"
+    elif hrr_group:
+        result.browser_group, result.browser_group_basis = hrr_group, "hello_retry"
+    if result.browser_group:
+        result.pqc_selected = result.browser_group in PQC_GROUPS
     return result
 
 

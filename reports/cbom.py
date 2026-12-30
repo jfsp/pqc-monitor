@@ -1598,6 +1598,10 @@ def build_cbom(data: dict, *, spec: str = DEFAULT_SPEC, include_findings: bool =
             ("pqc-groups-offered", genum.get("pqc_groups") if genum.get("success") else None),
             ("pqc-hybrid-only", bool(genum.get("hybrid_only")) if genum.get("pqc_groups") else None),
             ("offered-groups", genum.get("offered_groups") if genum.get("success") else None),
+            # group a browser's ClientHello gets (group_enum.probe_browser_selection)
+            ("browser-selected-group", genum.get("browser_group") if genum.get("success") else None),
+            ("pqc-selected-by-browser", genum.get("pqc_selected")
+             if genum.get("success") and genum.get("pqc_selected") is not None else None),
             ("tls12-ecdhe-groups", g12.get("offered_groups") if g12.get("success") else None),
             ("tls-versions", tls_versions or None),
             ("service-type", a.get("service_type")),

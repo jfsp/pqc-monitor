@@ -9,6 +9,15 @@ This project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **PQC offered but not used by browsers.** A server can offer X25519MLKEM768 and
+  still select a classical group for every browser, when its own order ranks that
+  group first (www.bde.es selects secp384r1). When a PQC group is offered, the
+  scan now sends a Chrome-like ClientHello (X25519MLKEM768 + x25519 key shares,
+  plus the same list without key shares and reversed) and records the group the
+  server selects (`group_enum`: `browser_group`, `pqc_selected`,
+  `server_group_order`). Direct TLS only, 3 more connections. The domain view and
+  the CBOM (`pqc-monitor:browser-selected-group`,
+  `pqc-monitor:pqc-selected-by-browser`) show it.
 - Group enumeration also probes `ffdhe4096` (RFC 7919) and the TLS 1.3 brainpool
   groups `brainpoolP256r1tls13`, `brainpoolP384r1tls13` and `brainpoolP512r1tls13`
   (RFC 8734): 19 probes per domain instead of 15. A server whose first choice was
@@ -24,6 +33,10 @@ This project uses [Semantic Versioning](https://semver.org/).
   An invalid value deletes nothing.
 
 ### Changed
+- **Score:** a domain whose PQC group is offered but not selected for a browser's
+  ClientHello gets a MEDIUM finding, and its PQC score component is 60 instead of
+  95 (no PQC offered: 30). `has_pqc` is unchanged. Scores of such domains drop at
+  their next rescan; Trends will show a step there.
 - The CT Monitor always reads the algorithms of the certificates: the "Download
   PEM" option is gone (`--fetch-pem` is accepted and ignored). A web run is limited
   to 20 domains and 80 seconds; the `ct-monitor` command has no limit and exits

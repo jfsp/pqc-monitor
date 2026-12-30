@@ -37,6 +37,11 @@ LEVEL_READY    = "ready"      # 76-100
 LEVEL_NA       = "na"         # no TLS service — not applicable
 
 
+# Score contribution of a PQC group that is offered but not selected for a
+# browser's ClientHello: lower than PQC in use (95), higher than none (30).
+SCORE_PQC_NOT_SELECTED = 60
+
+
 def score_to_level(score: int) -> str:
     if score <= 25:   return LEVEL_CRITICAL
     if score <= 50:   return LEVEL_WEAK
@@ -268,9 +273,16 @@ class CryptoAssessor:
                         ciphers=f.get("ciphers", []) or [],
                     ))
 
-        # PQC bonus / penalty
+        # PQC bonus / penalty. PQC that the server offers but never selects
+        # for a browser's ClientHello (group_enum.pqc_selected False, see
+        # group_enum.probe_browser_selection) protects no browser traffic: it
+        # scores between "used" (95) and "not offered" (30). Blobs without the
+        # field (scanned before it existed) keep 95.
+        not_selected = bool(
+            assessment.has_pqc and assessment.pqc_grading_basis == "offered"
+            and group_enum and group_enum.get("pqc_selected") is False)
         if assessment.has_pqc:
-            scores.append(95)
+            scores.append(SCORE_PQC_NOT_SELECTED if not_selected else 95)
             grps = ", ".join(assessment.pqc_groups) or "detected"
             if assessment.pqc_grading_basis == "offered":
                 msg = f"Server offers post-quantum key exchange: {grps}"
@@ -282,6 +294,23 @@ class CryptoAssessor:
                 guideline="all",
                 recommendation="Verify PQC implementation follows NIST FIPS 203/204/205"
             ))
+            if not_selected:
+                bg = str(group_enum.get("browser_group") or "a classical group")
+                order = group_enum.get("server_group_order")
+                why = (" (the server applies its own group order)" if order is True
+                       else " (the server follows the client's order)" if order is False
+                       else "")
+                findings.append(Finding(
+                    severity="medium", category="pqc",
+                    message=(f"Server offers {grps} but selects {bg} for a browser's "
+                             f"ClientHello{why}: browsers do not use post-quantum "
+                             f"key exchange with it"),
+                    guideline="all",
+                    recommendation=("Rank the hybrid ML-KEM group (X25519MLKEM768) ahead "
+                                    "of the classical groups in the server's TLS group "
+                                    "preference, then verify with a current browser or "
+                                    "testssl.sh"),
+                ))
             if assessment.pqc_grading_basis == "offered" and not assessment.pqc_hybrid_only:
                 findings.append(Finding(
                     severity="low", category="pqc",

@@ -1,6 +1,6 @@
 # PQC-Monitor — User Manual
 
-**Version:** applies to PQC-Monitor v1.11.0
+**Version:** applies to PQC-Monitor v1.13.0
 **Audience:** Analysts and Community Managers
 **Licence:** GPL-3.0 · https://github.com/jfsp/pqc-monitor
 
@@ -30,7 +30,7 @@ PQC-Monitor performs **non-intrusive, passive assessment** of the TLS posture of
 services and grades how prepared each service is for the post-quantum transition. It does not
 exploit, brute-force or stress anything; it negotiates TLS, enumerates offered cipher suites and
 key-exchange groups, inspects certificates and chains, and queries public sources (Certificate
-Transparency logs, Qualys SSL Labs cache).
+Transparency logs, Qualys SSL Labs).
 
 Assessment rules come from three published guideline sets, shipped as JSON and versioned with the
 tool:
@@ -58,7 +58,8 @@ chain analysis, cipher-enumeration analysis and the PQC key-exchange check, clam
 Two things worth internalising as an analyst:
 
 - **PQC presence is worth a lot.** A domain offering a post-quantum group contributes a 95
-  sub-score; a domain offering none contributes 30. A "Moderate" domain with excellent classical
+  sub-score; a domain offering none contributes 30. A domain that offers one but selects a
+  classical group for browsers contributes 60. A "Moderate" domain with excellent classical
   hygiene is usually only one configuration change away from "Ready".
 - **An expired certificate contributes a 0 sub-score** and a `critical` finding, which will drag
   an otherwise healthy domain down hard.
@@ -67,12 +68,16 @@ Two things worth internalising as an analyst:
 
 PQC grading is based on the key-exchange groups the **server offers**, not on what a particular
 client happens to negotiate. Negotiation depends on the client's own group list, so a
-negotiated-only check systematically under-reports. The Full TLS Details view labels this
-explicitly ("offered by server — client-independent").
+negotiated-only check systematically under-reports. The TLS Details section of the domain screen
+labels this explicitly ("offered by server — client-independent").
 
-Where a record predates the group-enumeration feature, the detail view shows the older
-negotiated-only wording ("server may still offer PQC"). Treat those as lower-confidence and worth
-a re-scan request.
+**Offered is not always used.** Some servers offer a post-quantum group but rank a classical one
+first, so browsers never get it. The scan checks this with a browser-like handshake. TLS Details then
+shows "post-quantum offered but not used by browsers", the domain gets a `medium` finding and its
+score drops. **PQC** still reads "Detected". The fix is a change of group order on the server.
+
+Where a record predates the group-enumeration feature, TLS Details shows no key-exchange groups.
+Treat its PQC status as lower-confidence and worth a re-scan request.
 
 Hybrid groups (e.g. `X25519MLKEM768`) are the preferred deployment. A server offering a **pure,
 non-hybrid ML-KEM** group generates a `low` finding recommending hybrid, because hybrid stays
@@ -91,8 +96,8 @@ domain detail to see the full list.
 
 ### 2.5 Scoping
 
-Analysts and community managers see **only the domains in the domain lists assigned to them** by
-an administrator. A banner under the header states this. All KPI cards, charts and tables — and
+Analysts and community managers see **only the domains in the domain lists, organisations and
+communities assigned to them** by an administrator. A banner under the header states this. All KPI cards, charts and tables — and
 the average score — are recomputed over your visible subset, so your figures will legitimately
 differ from another user's.
 
@@ -132,14 +137,14 @@ Changing your password **invalidates all your other active sessions**, on every 
 
 | Capability | Analyst | Community Manager |
 |---|---|---|
-| Dashboard, domain detail, Full TLS Details | ✅ | ✅ |
+| Dashboard, domain detail screen | ✅ | ✅ |
 | Trends, schedules (read-only) | ✅ | ✅ |
 | CT Monitor (view stored results) | ✅ | ✅ |
 | Roadmap (view generated plans) | ✅ | ✅ |
 | Settings (reference) | ✅ | ✅ |
 | **Group Report** tab | ❌ | ✅ |
 | Report export | via API (§10) | Group Report CSV/PDF + API |
-| **CBOM export** (CycloneDX, §10.1) | organisations assigned to you | organisations in your communities and assigned to you |
+| **Algorithms** tab (§10.2) and **CBOM export** (CycloneDX, §10.1) | organisations assigned to you | organisations in your communities and assigned to you |
 | Scan, Domain Discovery, roadmap generation, CT runs, admin panel | ❌ | ❌ |
 
 If you need a domain scanned, a roadmap regenerated or a CT query executed, ask an administrator.
@@ -170,7 +175,7 @@ The default view and your main working surface.
 | Weak | Domains scoring 26–50 | ✅ |
 | Moderate | Domains scoring 51–75 | ✅ |
 | PQC-Ready | Domains scoring 76–100 | ✅ |
-| No TLS | Domains with no reachable TLS service | ✅ |
+| No TLS | Domains with no reachable TLS service, and how many of them are no longer in DNS | ✅ |
 | PQC Detected | Domains offering a post-quantum group | ✅ |
 | PQC Certs (CT) | PQC certificates seen in CT logs | — |
 | Urgent Actions | Count of Phase 1 roadmap actions | — |
@@ -191,8 +196,9 @@ next to the table title. **✕ Clear filter** removes it.
 
 Columns: **Domain · Score · Level · TLS · Key · PQC · Findings**.
 
-- **Domain** is a link that opens the detail panel.
-- **Key** is the certificate key type (e.g. `RSA-2048`, `EC-P256`).
+- **Domain** is a link that opens the domain detail screen (§4.4).
+- **Level** shows "No DNS" for a domain without TLS whose name no longer resolves.
+- **Key** is the certificate key type (e.g. `RSA`, `ECDSA`).
 - **PQC** shows a `✓ PQC` pill when a post-quantum group is offered.
 - **Findings** shows counts of `critical` and `high` findings, or a green tick when there are none.
 - Sort by clicking **Domain, Score, Level, Key, PQC** or **Findings**. Default sort is Score
@@ -202,56 +208,56 @@ Columns: **Domain · Score · Level · TLS · Key · PQC · Findings**.
 - **⬇ CBOM** (next to the filters) downloads the Cryptography Bill of Materials of the
   organisation selected in **All Organisations**. It is disabled until an organisation is
   selected. Use the selector next to it to choose CycloneDX 1.6 (default) or 1.7. See §10.1.
-- **↻ Refresh** re-fetches the latest assessment per domain.
+- **↻ Refresh** re-fetches the latest assessment per domain and keeps your filters.
 
 > **SCREENSHOT PLACEHOLDER — `06-assessments-table.png`**
 > The table with the organisation/region/country dropdowns visible and a mix of levels in the rows.
 
-### 4.4 Domain detail panel
+### 4.4 Domain detail screen
 
-Clicking a domain opens a panel below the table.
+Clicking a domain on the Dashboard, Roadmap or Algorithms tab opens its own page.
 
-Left side: the score in large type, coloured by level, with the level name (or "No TLS Service").
+- **← Back** (or the browser's Back button) returns to the tab you came from, with its filters and
+  scroll position.
+- **Show another domain** switches to any other monitored domain with a TLS service. Type the name
+  or a unique part of it.
+- The page has its own address, `/app/#domain/<name>`, which you can bookmark or share with another
+  user who can see the domain.
 
-Right side:
-- **TLS** — protocol versions found
-- **TLS ports** — each TCP port serving TLS, with the detected service and version
-- **Ciphers accepted** — total count, broken down into recommended / acceptable / deprecated /
-  disallowed. If cipher enumeration data is absent, the first few negotiated suites are shown
-  instead
-- **PQC** — Detected / Not detected
-- **Cert expires** — days remaining, red under 30 days
-- **SSL Labs** — cached Qualys grade with a link to the full report on ssllabs.com
-- **Full TLS Details →** button
+It has four sections:
 
-Below: the complete findings list, each with severity, category, message, recommendation and
-originating guideline.
+1. **Summary**
+   - the score, coloured by level, with the date of the last assessment. A domain without TLS shows
+     its DNS status and since when;
+   - **TLS** protocol versions, and **TLS ports** with the detected service and version;
+   - **Ciphers accepted**: total, broken down into recommended / acceptable / deprecated / disallowed;
+   - **Key** type, **PQC** (Detected / Not detected), and **Cert expires**, in red under 30 days;
+   - the **SSL Labs** grade, when there is one.
+2. **Findings & Recommendations**, sorted by severity, each with category, message, recommendation
+   and originating guideline.
+3. **TLS Details** (§4.5).
+4. **Migration Action Plan** (§8).
 
 > **SCREENSHOT PLACEHOLDER — `07-domain-detail.png`**
-> Detail panel for a domain with several findings of mixed severity.
+> Domain detail screen for a domain with several findings of mixed severity.
 
-### 4.5 Full TLS Details (drill-down)
-
-Reached from the detail panel. **← Back** returns to the dashboard.
-
-Contents:
+### 4.5 TLS Details section
 
 1. **TLS protocols** and **TLS-serving ports**.
-2. **Key-exchange groups** offered by the server, in server order. Post-quantum groups are
-   highlighted in violet and bordered. A line below states whether PQC key exchange is offered and
-   whether it is hybrid.
+2. **Key-exchange groups** offered by the server. Post-quantum groups are highlighted in violet. A
+   line below states whether PQC key exchange is offered and whether it is hybrid. When it is
+   offered, another line gives the group the server selects for a browser (§2.3).
 3. **Accepted cipher suites** — a table of IANA name, protocol, bits, category and assessment
-   (RECOMMENDED / ACCEPTABLE / DEPRECATED / DISALLOWED), sorted worst-assessment-last. A footnote
-   gives the enumeration timestamp, TLS 1.3/1.2 support, and warns that enumeration probes a
-   curated suite list — very rare suites may not be covered.
+   (RECOMMENDED / ACCEPTABLE / DEPRECATED / DISALLOWED). A footnote gives the enumeration timestamp
+   and TLS 1.3/1.2 support, and warns that enumeration probes a curated suite list — very rare suites
+   may not be covered.
 4. **Certificate chain** — chain length, completeness, root CA.
 5. **Qualys SSL Labs** — grade, per-endpoint IP grades and warning flags, assessment time, engine
-   and criteria versions. The grade is **informational only and does not affect the PQC score**.
-   The "Request fresh SSL Labs assessment" button is admin-only; as an analyst you see the cached
-   result and the link to ssllabs.com.
+   and criteria versions. Results are collected weekly. The grade is **informational only and does
+   not affect the PQC score**. The "Request fresh SSL Labs assessment" button is admin-only.
 
 > **SCREENSHOT PLACEHOLDER — `08-full-tls-details.png`**
-> Full TLS Details for a domain that offers a hybrid PQC group, with the cipher table and SSL Labs
+> TLS Details for a domain that offers a hybrid PQC group, with the cipher table and SSL Labs
 > panel visible.
 
 ---
@@ -287,19 +293,36 @@ changed).
 
 ## 6. Trends
 
-Longitudinal view. Requires at least two scan runs; with fewer, the charts show a prompt instead.
+Longitudinal view, plotted over time (not per scan run).
 
-- **Score Trend Over Time** — average score per scan run.
-- **Readiness Level Changes** — stacked bars showing how the level population moved between runs.
-- **PQC Adoption Rate** — percentage of domains offering PQC over time.
-- **Per-Domain Score History** — pick any visible domain from the dropdown for its own score
-  timeline. Useful for evidencing that a remediation actually landed.
-- **Periodic Scan Schedules** — read-only list of configured recurring scans and their intervals.
-  Schedules are created by administrators from the CLI. Domains with level `na` are deliberately
-  excluded from auto-scheduling.
+**Controls:**
+
+- **Scope** — all visible domains, one community or one organisation.
+- **Range** — 3M, 6M, 1Y, 2Y or All.
+- **Granularity** — Auto (default), day, week, month or quarter.
+- **View** — **Snapshot** (default) shows the state of the portfolio at the end of each period, using
+  the latest assessment of every domain; domains not rescanned for a long time drop out (the line
+  under the controls says after how many days). **Scan activity** shows only the assessments made in
+  each period.
+
+**Charts:**
+
+- **Average PQC Score & Domains Monitored** — average score, with the number of domains on a second
+  axis.
+- **Readiness Levels** — share of each level, including No TLS; **Count** switches to absolute numbers.
+- **PQC Adoption** — percentage of the domains with TLS that offer PQC, and their number.
+- **Per-Domain Score History** — pick a domain of the selected scope for its own score timeline.
+  Useful for evidencing that a remediation actually landed.
+- **Periodic Scan Schedules** — read-only list of the recurring jobs that concern your domains, with
+  interval, last and next run. Domains without TLS are rescanned once a month if their name still
+  resolves.
+
+> A step in a chart can come from a change in the tool rather than in the sites. Version 1.13.0
+> measures more (legacy cipher suites, mail servers, full certificate chains, PQC selection by
+> browsers), so scores can move at the first scan after the upgrade. Say so in reports that span it.
 
 > **SCREENSHOT PLACEHOLDER — `11-trends.png`**
-> Trends view with the score trend line and both secondary charts populated.
+> Trends view in Snapshot mode with the three charts populated.
 
 > **SCREENSHOT PLACEHOLDER — `12-domain-history.png`**
 > Per-Domain Score History for a domain that improved across runs.
@@ -355,13 +378,15 @@ Est. Effort Range.
 
 **Domain Migration Plans table:** Domain, Score Now, → Phase 1, → Phase 2, → Phase 3, action counts
 per phase, Effort, Est. Completion. The arrow columns are the projected score after each phase —
-the practical argument for prioritisation. Click a row to open the action plan.
+the practical argument for prioritisation. Click a domain to open its detail screen at the action
+plan.
 
-**Action Plan drawer:** three phase summary boxes (action count and person-day range), an optional
+**Migration Action Plan:** three phase summary boxes (action count and person-day range), an optional
 CDN note, then each action with:
 
 - the action title and an effort badge (LOW/MEDIUM/HIGH plus a min–max day range)
-- target date and guideline references
+- target date (an estimate counted from the day the plan was generated, not a legal deadline) and
+  guideline references
 - **Now:** current state → **→** target state
 - a detail paragraph
 
@@ -381,7 +406,7 @@ CDN note, then each action with:
 > Roadmap view: KPI cards, both charts and the Domain Migration Plans table.
 
 > **SCREENSHOT PLACEHOLDER — `16-roadmap-action-plan.png`**
-> Action Plan drawer for one domain, showing Phase 1 and Phase 2 items.
+> Migration Action Plan of one domain, showing Phase 1 and Phase 2 items.
 
 ---
 
@@ -459,9 +484,11 @@ algorithm-family and elliptic-curve names. Choose 1.7 only if your tool supports
 **Limits:**
 - It contains only what can be observed from the internet; it is marked as an *incomplete*
   inventory.
-- TLS 1.3 shows the suite the server prefers, not every suite it accepts.
-- Full cipher-suite and key-exchange-group lists are collected on HTTPS (443). Mail and other
-  ports show the negotiated suite.
+- Full cipher-suite and key-exchange-group lists come from one port per domain: the first that
+  answers with direct TLS, 443 first. Hosts with only mail STARTTLS ports have their groups but not
+  the full suite list. Other ports show the negotiated suite.
+- Domains last scanned before version 1.13.0 have less detail (no CA chain, no TLS 1.2 curves, only
+  the preferred TLS 1.3 suite) until they are rescanned.
 - It reflects the latest scan; rescan first if the organisation has just changed its
   configuration.
 
@@ -469,6 +496,27 @@ algorithm-family and elliptic-curve names. Choose 1.7 only if your tool supports
 `ct=0` or `notls=0` to leave out the findings, the CT-log certificates or the services without
 TLS. Administrators can also run `pqc_monitor.py cbom --org <id|name> -o file.cdx.json` on the
 server.
+
+### 10.2 Algorithm search (Algorithms tab)
+
+Answers "which of our services use this algorithm?" for one organisation, for example when a curve,
+key size or hash is deprecated. It searches the same data as the CBOM, with the same access rules.
+
+1. Open **Algorithms** and choose an organisation. The tab lists every algorithm observed there with
+   its number of domains; orange means not quantum-safe (NIST level 0).
+2. Click an algorithm, or type names or OIDs separated by commas (e.g. `RSA, SHA-1` or
+   `1.2.840.10045.3.1.7` for P-256). A name matches every algorithm that contains it; **Exact name**
+   turns that off. Clear **CT-log certificates** to leave out certificates seen only in CT logs.
+3. Each row gives the domain, where it was seen, the algorithm, the context (offered group, cipher
+   suite, server or CA certificate, CT log), the NIST level and the date of the data. **Direct** = no
+   means the algorithm is only part of another one, such as the X25519 half of X25519MLKEM768.
+4. **⬇ CSV** downloads all rows; the page shows at most 2,000.
+
+Every search is recorded in the audit log (`algo.search`). Names, OIDs and coverage limits are in
+`docs/CBOM-algorithm-search.md`.
+
+> **SCREENSHOT PLACEHOLDER — `18-algorithms.png`**
+> Algorithms tab with an organisation selected, its inventory and the results of a search.
 
 ---
 
@@ -487,13 +535,14 @@ server.
 
 1. Dashboard → **PQC Detected** card to see the population that already offers PQC.
 2. Invert it mentally: everything else is exposed for the lifetime of the data in transit.
-3. For any individual domain, open **Full TLS Details** and read the offered key-exchange groups —
-   that is the authoritative evidence, not the negotiated result.
+3. For any individual domain, read the offered key-exchange groups in **TLS Details** — that is the
+   authoritative evidence. Check there too that browsers get the post-quantum group: a server that
+   offers it but selects a classical one leaves their traffic exposed.
 4. Use CT Monitor to check whether PQC or hybrid certificates exist for the same domains.
 
 ### 11.3 Building a remediation case for a business owner
 
-1. Roadmap → open the domain's Action Plan.
+1. Roadmap → click the domain to open its Migration Action Plan.
 2. Take the Phase 1/2/3 effort ranges and the projected score after each phase.
 3. Pull the guideline references from the individual actions — they map directly to NIST/BSI/CCN
    requirements.
@@ -526,12 +575,15 @@ server.
 | Fewer domains than a colleague sees | Domain-list scoping. Your KPIs are computed over your assigned lists only. Ask an admin to widen your assignment. |
 | No **Scan** or **Domain Discovery** tab | Admin-only. Request scans through an administrator. |
 | No **Group Report** tab | Requires `community_manager` or `admin`. |
-| "No scan data yet. Run a scan first." | No assessments exist for your visible domains yet. |
-| Trends charts empty or showing a prompt | Fewer than two scan runs exist. |
-| Domain shows N/A / No TLS | No reachable TLS service. These are excluded from the average score and from auto-scheduling. |
-| Cipher table missing, "re-scan with cipher_enum enabled" | The stored record predates cipher enumeration. Request a re-scan. |
-| PQC line reads "negotiated-only check" | Older record graded before server-group enumeration existed. Lower confidence — request a re-scan. |
-| SSL Labs shows "no report" | Nothing cached for that domain. Follow the ssllabs.com link, or ask an admin to request a fresh assessment. |
+| "No assessment data. Run a scan first." | No assessments exist for your visible domains yet. |
+| Trends shows "No assessments in this scope and range yet" | Choose a wider range or another scope. |
+| Domain shows N/A / No TLS | No reachable TLS service. Excluded from the average score; rescanned monthly while its name resolves. |
+| Domain shows No DNS | Its name no longer resolves. It is not scanned; DNS is checked again every month. |
+| PQC detected, but the score dropped | The server offers a post-quantum group but selects a classical one for browsers (§2.3). |
+| No cipher table, "No cipher enumeration data" | The host only serves STARTTLS (mail), or the record predates cipher enumeration. In the second case request a re-scan. |
+| No key-exchange groups in TLS Details | Older record, graded before group enumeration existed. Lower confidence — request a re-scan. |
+| "No SSL Labs report stored" | No result for that domain yet. Follow the ssllabs.com link, or ask an admin to request a fresh assessment. |
+| **⬇ CBOM** is disabled | Select an organisation in **All Organisations** first. |
 | Signed out unexpectedly | Either the 8-hour session expired, or a password change invalidated all your sessions. |
 | Account locked | Repeated failed logins pause sign-in for 30 seconds to 1 hour. Wait, use a browser you have signed in with before, or reset the password by email. |
 
@@ -547,8 +599,8 @@ server.
 | `04-header-nav.png` | §3.4 | Header and analyst navigation bar |
 | `05-kpi-cards.png` | §4.1 | KPI row with an active filter |
 | `06-assessments-table.png` | §4.3 | Domain Assessments table and filters |
-| `07-domain-detail.png` | §4.4 | Domain detail panel with findings |
-| `08-full-tls-details.png` | §4.5 | Full TLS Details drill-down |
+| `07-domain-detail.png` | §4.4 | Domain detail screen with findings |
+| `08-full-tls-details.png` | §4.5 | TLS Details section |
 | `09-group-report.png` | §5 | Group Report loaded |
 | `10-group-report-pdf.png` | §5 | Exported PDF, first page |
 | `11-trends.png` | §6 | Trends view |
@@ -556,7 +608,8 @@ server.
 | `13-ct-monitor.png` | §7 | CT Monitor overview |
 | `14-ct-pqc-certs.png` | §7 | PQC/hybrid certificates table |
 | `15-roadmap-overview.png` | §8 | Roadmap overview |
-| `16-roadmap-action-plan.png` | §8 | Action Plan drawer |
+| `16-roadmap-action-plan.png` | §8 | Migration Action Plan of a domain |
 | `17-settings.png` | §9 | Settings view |
+| `18-algorithms.png` | §10.2 | Algorithms tab |
 
-Suggested location in the repository: `docs/images/`, referenced from `docs/USER_MANUAL.md`.
+Suggested location in the repository: `docs/images/`, referenced from `docs/PQC-Monitor-USER_MANUAL.md`.

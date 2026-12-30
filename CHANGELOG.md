@@ -8,66 +8,18 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Added
-- **PQC offered but not used by browsers.** A server can offer X25519MLKEM768 and
-  still select a classical group for every browser, when its own order ranks that
-  group first and does not take the browser's ML-KEM key share into account. When
-  a PQC group is offered, the scan now sends a Chrome-like ClientHello (X25519MLKEM768 + x25519 key shares,
-  plus the same list without key shares and reversed) and records the group the
-  server selects (`group_enum`: `browser_group`, `pqc_selected`,
-  `server_group_order`). Direct TLS only, 3 more connections. The domain view and
-  the CBOM (`pqc-monitor:browser-selected-group`,
-  `pqc-monitor:pqc-selected-by-browser`) show it.
-- Group enumeration also probes `ffdhe4096` (RFC 7919) and the TLS 1.3 brainpool
-  groups `brainpoolP256r1tls13`, `brainpoolP384r1tls13` and `brainpoolP512r1tls13`
-  (RFC 8734): 19 probes per domain instead of 15. A server whose first choice was
-  `ffdhe4096` showed only the groups after it. The CBOM maps them to the existing
-  curve and FFDHE components.
-- **Certificate Transparency providers.** The CT Monitor and the CT subdomain
-  discovery search SSLMate Cert Spotter first and crt.sh when it fails.
-  ctlogs.dev can be enabled (off by default, see its terms). New `ct:` section in
-  `config.yaml`, `PQC_CERTSPOTTER_KEY` and `PQC_CTLOGS_KEY`.
-- **Audit log retention.** `audit.retention_months` (default 13, environment
-  override `PQC_AUDIT_RETENTION_MONTHS`, `0` keeps everything). The scheduler
-  deletes older events at start and once a day and records it as `audit.purged`.
-  An invalid value deletes nothing.
+---
 
-### Changed
-- Documentation, CLI help, script usage examples and form placeholders use
-  reserved example names (RFC 2606) instead of real organisations' domains.
-- **Score:** a domain whose PQC group is offered but not selected for a browser's
-  ClientHello gets a MEDIUM finding, and its PQC score component is 60 instead of
-  95 (no PQC offered: 30). `has_pqc` is unchanged. Scores of such domains drop at
-  their next rescan; Trends will show a step there.
-- The CT Monitor always reads the algorithms of the certificates: the "Download
-  PEM" option is gone (`--fetch-pem` is accepted and ignored). A web run is limited
-  to 20 domains and 80 seconds; the `ct-monitor` command has no limit and exits
-  with status 2 when a domain could not be queried.
-- `/api/ct/monitor` returns the result per domain (`results`), and
-  `/api/ct/summaries` returns `source` and `note` instead of `raw_json`.
-- **Login throttling replaces the 15-minute account lock** (schema **v19**).
-  Browsers that signed in before get a cookie and their own count of failures,
-  so an outsider can no longer lock a user out. All other browsers share one
-  count per account: 5 free attempts, then waits from 30 seconds to 1 hour, and
-  after 100 failures in a row only the e-mailed reset link (or an administrator)
-  lets a new browser in. Completing a reset makes the browser known.
-- A new reset link no longer cancels the earlier ones, which let anyone block a
-  password recovery. At most five links per account are usable at a time.
-- Password fields recommend 15 characters or more. The minimum stays at 10.
+## [1.13.0] — 2026-12-30
 
-### Removed
-- The unauthenticated legacy `create_app()` in `dashboard/app.py` (about 330 lines,
-  with open scan, discovery, CT and save-domain endpoints). Docker had already
-  stopped using it; it remained importable. `dashboard/app.py` now holds the
-  dashboard HTML only.
-- `scanner/crypto_extractor.py`, a parser from the first release that nothing
-  imported (its 37 tests went with it), and code nothing called:
-  `group_enum_findings`, `full_service_profile`, `probe_domain_all_ports`,
-  `ShodanClient.search_sector`, `DomainDiscovery.load_domain_list`,
-  `Database.get_user_org_ids`, `csrf_field`, `middleware.scope_domains`, the
-  APScheduler compatibility shims and unused imports.
-- Dependencies that nothing imports: `pyOpenSSL`, `python-nmap`, `httpx`,
-  `APScheduler`, `python-dateutil` and `rich`; `nmap` in the Docker image.
+PQC-Monitor can now export an organisation's cryptographic inventory (CBOM) and
+search it by algorithm. The scanner sees more of each server: the full
+certificate chain, every accepted suite, TLS 1.2 curves, mail servers, and whether
+browsers really get the PQC group on offer.
+
+**This release fixes three critical vulnerabilities, including a stored XSS that
+needs no login. Upgrade any installation reachable from the internet**, and read the
+*Upgrade notes* first. References like §8.8 are to `HANDOVER.md`.
 
 ### Security
 - **Stored XSS (critical, no login needed).** The admin Audit Log wrote the
@@ -86,6 +38,38 @@ This project uses [Semantic Versioning](https://semver.org/).
   `PQC_SECRET_KEY` is now honoured as documented: it used to be ignored whenever
   `config.yaml` existed. With `https_enabled: true` the app does not start
   without a usable key. **Changing the key signs everybody out once.**
+- **Data visible outside the user's scope** (§8.8 #3).
+  - `/api/export` (CSV/JSON/text) returned every domain to any user with
+    `report.export`. Non-admins now get their visible domains only, and the
+    JSON/text summary covers just those rows. The all-domains trend section
+    is left out of their text report.
+  - `/api/runs` gave every user each run's full `domain_list`. It now returns
+    a `domain_count` instead (this also removes the multi-MB payload), and
+    non-admins only see runs that assessed one of their domains.
+  - `GET /api/schedules` is reduced for non-admins to schedules touching their
+    domains, plus estate-wide jobs, with name, interval, next/last run and
+    status only.
+  - `/api/ct/stats`, `/api/ct/timeline` and `/api/roadmap/stats` are now
+    computed over the user's domains.
+  - `/api/ct/stats` now counts the latest CT query per domain. It used to sum
+    every query, so each CT run counted the same certificates again.
+  - The Scan tab's Export buttons called `/api/export` without the `/app`
+    prefix and got 404 in production.
+  - CSV exports now fill the `key_types` column. Exports no longer repeat a
+    domain that belongs to several organisations, and a run's metadata is
+    found even when the run is older than the last 50.
+- **Spoofable client IP** (§8.8 #6). The `/login` and `/forgot`
+  rate limits and the audit log used the leftmost `X-Forwarded-For` value,
+  which the client controls (nginx appends to it). They now trust a single
+  configurable header, and only when the request comes from a trusted proxy:
+  `dashboard.client_ip_header` (default `X-Real-IP`) and
+  `dashboard.trusted_proxies` (default loopback), or `PQC_CLIENT_IP_HEADER`
+  and `PQC_TRUSTED_PROXIES`. For `X-Forwarded-For` the rightmost element is
+  used. **Behind the Cloudflare Tunnel, set
+  `PQC_CLIENT_IP_HEADER=CF-Connecting-IP`** (or configure nginx `real_ip`).
+  Use nginx `real_ip` instead if nginx also accepts connections that do not
+  come through the tunnel. The nginx sample and the env template document both
+  options.
 - **Password-reset links** are built from `reset.base_url` only, never from the
   request's `Host` header. While it is blank no reset e-mail is sent. The example
   configuration no longer ships the maintainer's host name as the default.
@@ -111,8 +95,7 @@ This project uses [Semantic Versioning](https://semver.org/).
   removed from the CSP.
 - `docker-compose.yml` ran the old dashboard without authentication and with CORS
   open to any site. Docker now runs the authenticated application under Gunicorn,
-  published on localhost only. `flask-cors` is no longer needed. New
-  `.dockerignore` keeps secrets and databases out of the image.
+  published on localhost only. New `.dockerignore` keeps secrets and databases out of the image.
 - User e-mail addresses are no longer written to the service log.
 - Group and cipher enumeration (raw TLS records) and the HTTP HEAD request for
   HSTS and CDN detection are bounded in total time, not per read. A scanned server
@@ -124,37 +107,6 @@ This project uses [Semantic Versioning](https://semver.org/).
   localhost or the internal network. Zone transfers are not attempted against a
   name server with a non-public address. A scan run ends with one warning that
   lists the domains not scanned and names `scanning.allow_private_addresses`.
-
-### Fixed
-- The Dashboard's Key column and the domain view's "Key:" line always showed "—":
-  they read a field the API does not return. They show the certificate key types
-  of the assessment (`key_types`).
-- **HSTS was reported missing on sites that redirect `/`.** The header check read
-  only the response to `HEAD /`; when that is a redirect without the header (some
-  sites redirect `/` to a language path), the domain got a "no HSTS" finding. Redirects that
-  stay on the same host, scheme and port are now followed (at most 3, within the
-  same timeout). Takes effect when a domain is rescanned.
-- **Certificates with the final PQC OIDs were classified as classical.** The CT
-  Monitor only knew draft and test OIDs. It now recognises ML-DSA (RFC 9881),
-  SLH-DSA and HashSLH-DSA (RFC 9909), ML-KEM (RFC 9935), HSS/LMS and XMSS (RFC 9802)
-  and composite ML-DSA (RFC 10073). Scans and the CBOM use the same table; the CBOM
-  describes a composite key as such, not as plain ML-DSA.
-- **CT Monitor reported "0 PQC certificates" when crt.sh had failed.** Errors were
-  logged at debug level only and shown as an empty result, in the page, the
-  command and the DNS enumeration. Each domain now shows its total, source and
-  error, and a failed query no longer resets the counters.
-- CT certificates: the SHA-256 fingerprint was the crt.sh id or, for certificates
-  signed with SHA-384/512, that hash; both went into the CBOM. Certificates with IP
-  address SANs made the run fail. crt.sh pre-certificates were counted twice.
-  Querying a domain again now replaces its certificates and removes the rows with
-  an invalid fingerprint.
-- CT Monitor input is validated: names went into the crt.sh URL as typed.
-- **Domains in several organisations were counted once per organisation again.**
-  `get_latest_assessments()` had lost the de-duplication from §8.8 #11; the
-  analyst summary, the domain table and sector roadmaps double-counted them. One
-  row per domain, the organisation first by name as `get_domain_org()` picks.
-- `get_latest_domain_extra()` (domain view) read every enrichment blob of every
-  run of the domain again; it does one index seek per data type.
 
 ### Added
 - **CBOM export per organisation.** An organisation's cryptographic inventory
@@ -182,10 +134,12 @@ This project uses [Semantic Versioning](https://semver.org/).
     endpoints;
   - PQC-Monitor findings as CycloneDX `annotations` on the domain's service;
   - the endpoints (or crt.sh entries) where each asset was seen
-    (`evidence.occurrences`). The dependency graph runs organisation →
-    services → protocols and certificates → algorithms and keys. Lifecycle
-    phase is `discovery`, and the inventory is marked `incomplete`
-    (externally observable cryptography only).
+    (`evidence.occurrences`), with the certificate's role (`server certificate:
+    signature`, `certificate chain (root): key algorithm`, `CT log entry: …`) and
+    the hash of each signature (`part of RSA-PKCS1-1.5-SHA-1`). The dependency
+    graph runs organisation → services → protocols and certificates → algorithms
+    and keys. Lifecycle phase is `discovery`, and the inventory is marked
+    `incomplete` (externally observable cryptography only).
 - `GET /app/api/organisations/<id>/cbom` returns the file
   `cbom-<org>-<date>.cdx.json`. Options: `spec=1.6|1.7`, and `findings=0`,
   `ct=0`, `notls=0` to leave those parts out. Exports are audited as
@@ -199,19 +153,14 @@ This project uses [Semantic Versioning](https://semver.org/).
   button on each organisation row of the Group Report and in Admin → Organisations.
 - CLI: `pqc_monitor.py cbom --org <id|name> [--spec 1.7] [--no-findings]
   [--no-ct] [--no-notls] [-o file|-]`.
-- `requirements-dev.txt` (`cyclonedx-python-lib[json-validation]`): the new
-  `tests/test_cbom.py` validates generated CBOMs against the official
-  CycloneDX 1.6 and 1.7 schemas when it is installed, and skips that check
-  otherwise.
-- **Offered key-exchange groups over STARTTLS** (§8.8 #5, second part). Hosts
-  with no direct-TLS service (MX hosts on SMTP 25/587, IMAP 143, POP3 110) are
-  now enumerated over the upgraded connection, so they are graded on the
-  "offered" PQC basis like web hosts. The enumeration runs in server preference
-  order: offer every remaining group, record the one the HelloRetryRequest
-  selects, repeat. That takes offered + 1 sessions instead of one per
-  candidate, because mail servers rate-limit. `group_enum` blobs gain
-  `starttls`. `starttls_probe.starttls_upgrade()` is the shared
-  plaintext-upgrade step.
+- CBOM: `offered TLS 1.2 ECDHE group` occurrences on the TLS 1.2 protocol and
+  a `pqc-monitor:tls12-ecdhe-groups` service property; brainpool curves
+  (RFC 5639 OIDs, CycloneDX 1.7 `brainpool/…`) and the `secp224r1` group.
+- CBOM data comes from the latest scan that actually probed each domain, not the
+  run of the latest assessment: a score-only reassessment writes a new run that
+  has no raw scans. Intermediate and root certificates appear once a domain has
+  been rescanned with this version. Reads are index seeks by domain: 500 domains
+  × 10 runs took about 0.5 s on the test fixture and gave a 6 MB file.
 - **Algorithm search.** Lists the services of an organisation that use a given
   algorithm, curve, key size or hash (for example after a deprecation
   announcement), from the organisation's CBOM. Terms are name fragments
@@ -231,11 +180,19 @@ This project uses [Semantic Versioning](https://semver.org/).
     Same permission and scope as the CBOM export; audited as `algo.search`.
   - `docs/CBOM-algorithm-search.md`: how to extract the same answer from a
     CBOM file with `jq`, naming and OID tables, coverage limits.
-
+- **PQC offered but not used by browsers.** A server can offer X25519MLKEM768 and
+  still select a classical group for every browser, when its own order ranks that
+  group first and does not take the browser's ML-KEM key share into account. When
+  a PQC group is offered, the scan now sends a Chrome-like ClientHello
+  (X25519MLKEM768 + x25519 key shares, plus the same list without key shares and
+  reversed) and records the group the server selects (`group_enum`: `browser_group`, `pqc_selected`,
+  `server_group_order`). Direct TLS only, 3 more connections. The domain view and
+  the CBOM (`pqc-monitor:browser-selected-group`,
+  `pqc-monitor:pqc-selected-by-browser`) show it.
 - **TLS 1.2 ECDHE curves.** The scan now finds which curves a server accepts
   for TLS 1.2 ECDHE (secp256r1/384r1/521r1, x25519, x448, secp224r1,
-  brainpoolP256r1/384r1/512r1). Until now a TLS 1.2 suite showed only
-  `ECDHE` in the CBOM, so a search for a curve missed TLS 1.2-only servers.
+  brainpoolP256r1/384r1/512r1). Until now a TLS 1.2 suite said only
+  `ECDHE`, without the curve, so TLS 1.2-only servers had no curve data.
   New `enumerate_tls12_groups()` in `scanner/group_enum.py`: a raw TLS 1.2
   ClientHello with ECDHE suites only and one curve in `supported_groups`; the
   curve named in the ServerKeyExchange (or a fatal alert) is the answer, and
@@ -244,29 +201,81 @@ This project uses [Semantic Versioning](https://semver.org/).
   STARTTLS) and is skipped when cipher enumeration found no TLS 1.2 ECDHE
   suite. Uses the scanner's bounded reads and public-address-only connections.
   Inventory only: **the score does not change.**
-- CBOM: `offered TLS 1.2 ECDHE group` occurrences on the TLS 1.2 protocol and
-  a `pqc-monitor:tls12-ecdhe-groups` service property; brainpool curves
-  (RFC 5639 OIDs, CycloneDX 1.7 `brainpool/…`) and the `secp224r1` group.
+- **Offered key-exchange groups over STARTTLS** (§8.8 #5, second part). Hosts
+  with no direct-TLS service (MX hosts on SMTP 25/587, IMAP 143, POP3 110) are
+  now enumerated over the upgraded connection, so they are graded on the
+  "offered" PQC basis like web hosts. The enumeration runs in server preference
+  order: offer every remaining group, record the one the HelloRetryRequest
+  selects, repeat. That takes offered + 1 sessions instead of one per
+  candidate, because mail servers rate-limit. `group_enum` blobs gain
+  `starttls`. `starttls_probe.starttls_upgrade()` is the shared
+  plaintext-upgrade step.
+- Group enumeration also probes `ffdhe4096` (RFC 7919) and the TLS 1.3 brainpool
+  groups `brainpoolP256r1tls13`, `brainpoolP384r1tls13` and `brainpoolP512r1tls13`
+  (RFC 8734): 19 probes per domain instead of 15. A server whose first choice was
+  `ffdhe4096` showed only the groups after it. The CBOM maps them to the existing
+  curve and FFDHE components.
+- **Certificate Transparency providers.** The CT Monitor and the CT subdomain
+  discovery search SSLMate Cert Spotter first and crt.sh when it fails.
+  ctlogs.dev can be enabled (off by default, see its terms). New `ct:` section in
+  `config.yaml`, `PQC_CERTSPOTTER_KEY` and `PQC_CTLOGS_KEY`.
+- **Audit log retention.** `audit.retention_months` (default 13, environment
+  override `PQC_AUDIT_RETENTION_MONTHS`, `0` keeps everything). The scheduler
+  deletes older events at start and once a day and records it as `audit.purged`.
+  An invalid value deletes nothing.
+- `requirements-dev.txt` (`cyclonedx-python-lib[json-validation]`): the new
+  `tests/test_cbom.py` validates generated CBOMs against the official
+  CycloneDX 1.6 and 1.7 schemas when it is installed, and skips that check
+  otherwise.
 
 ### Changed
-- CBOM: ECDSA certificate keys on brainpool curves carry the curve OID and
-  curve (as P-curve keys do) instead of a `curve` property.
-- CBOM occurrences of certificate keys and signatures name the certificate's
-  role (`server certificate: signature`, `certificate chain (root): key
-  algorithm`, `CT log entry: …`) instead of a generic label, and the hash of a
-  certificate signature is recorded where it is used (`part of
-  RSA-PKCS1-1.5-SHA-1`), so a search by hash name or OID finds it.
+- **Score:** a domain whose PQC group is offered but not selected for a browser's
+  ClientHello gets a MEDIUM finding, and its PQC score component is 60 instead of
+  95 (no PQC offered: 30). `has_pqc` is unchanged. Scores of such domains drop at
+  their next rescan; Trends will show a step there.
+- **Other scores also move** as domains are rescanned, because of the fixes below: chain
+  scores of ECDSA sites rise, cipher scores fall where legacy suites are accepted,
+  and mail-only hosts are graded on the PQC groups they offer. These are changes
+  in what is measured, not in the monitored sites.
+- **Login throttling replaces the 15-minute account lock** (schema **v19**).
+  Browsers that signed in before get a cookie and their own count of failures,
+  so an outsider can no longer lock a user out. All other browsers share one
+  count per account: 5 free attempts, then waits from 30 seconds to 1 hour, and
+  after 100 failures in a row only the e-mailed reset link (or an administrator)
+  lets a new browser in. Completing a reset makes the browser known.
+- A new reset link no longer cancels the earlier ones, which let anyone block a
+  password recovery. At most five links per account are usable at a time.
+- Password fields recommend 15 characters or more. The minimum stays at 10.
+- The CT Monitor always reads the algorithms of the certificates: the "Download
+  PEM" option is gone (`--fetch-pem` is accepted and ignored). A web run is limited
+  to 20 domains and 80 seconds; the `ct-monitor` command has no limit and exits
+  with status 2 when a domain could not be queried.
+- `/api/ct/monitor` returns the result per domain (`results`), and
+  `/api/ct/summaries` returns `source` and `note` instead of `raw_json`.
 - `/api/organisations` returns, for community managers, the organisations of
   their communities as well as the ones assigned to them (the same set as the
   Group Report). For non-admins each organisation now includes `domains` and
   `domain_count`, so the Dashboard's region and country filters work for them.
   Before, these filters did nothing for non-admins because `domains` was
   missing.
+- Documentation, CLI help, script usage examples and form placeholders use
+  reserved example names (RFC 2606) instead of real organisations' domains.
+
+### Removed
+- The unauthenticated legacy `create_app()` in `dashboard/app.py` (about 330 lines,
+  with open scan, discovery, CT and save-domain endpoints). It was what
+  `docker-compose.yml` ran (see Security). `dashboard/app.py` now holds the
+  dashboard HTML only.
+- `scanner/crypto_extractor.py`, a parser from the first release that nothing
+  imported (its 37 tests went with it), and code nothing called:
+  `group_enum_findings`, `full_service_profile`, `probe_domain_all_ports`,
+  `ShodanClient.search_sector`, `DomainDiscovery.load_domain_list`,
+  `Database.get_user_org_ids`, `csrf_field`, `middleware.scope_domains`, the
+  APScheduler compatibility shims and unused imports.
+- Dependencies that nothing imports: `flask-cors`, `pyOpenSSL`, `python-nmap`,
+  `httpx`, `APScheduler`, `python-dateutil` and `rich`; `nmap` in the Docker image.
 
 ### Fixed
-- `scripts/audit_db_consistency.py` warned about the `group_enum` and
-  `dns_status` enrichment types as unknown; they (and `tls12_groups`) are
-  now known types.
 - **`services_assessed` and `key_types` were not saved again** (§8.8 #1).
   Commit `69a9259` undid fix `ae26eef` an hour after it landed, so every
   assessment written since 2026-07-12 stored `0` / `NULL`. The `INSERT` writes
@@ -276,11 +285,6 @@ This project uses [Semantic Versioning](https://semver.org/).
   score-only reassessment runs, which have no raw scans of their own: it uses
   the domain's most recent probed run before the assessment.
   `--same-run-only` turns this off. **Run the backfill once after deploying.**
-- Two `test_trends.TestTrendsAPI` tests (`test_admin_sees_all`,
-  `test_analyst_scoped_to_own_domains`) had been failing since 2026-10
-  (§8.8 #8). Their fixture had fixed July/August 2026 dates, which aged out of
-  the stale window because the API computes trends as of now. The dates are
-  now relative to the clock.
 - **Re-assessment in the app wiped PQC status** (§8.8 #2). `POST /api/reassess`,
   `pqc_monitor.py reassess` and the legacy dashboard did not pass the
   offered-group data (`group_enum`), so every re-assessed domain became "no
@@ -301,45 +305,6 @@ This project uses [Semantic Versioning](https://semver.org/).
   long ago. It now scores each domain's newest probed run only, through the
   same `scanner/reassess.py`. Rows written by a score-only reassess before this
   fix are corrected by running it again.
-- **Security — data visible outside the user's scope** (§8.8 #3).
-  - `/api/export` (CSV/JSON/text) returned every domain to any user with
-    `report.export`. Non-admins now get their visible domains only, and the
-    JSON/text summary covers just those rows. The all-domains trend section
-    is left out of their text report.
-  - `/api/runs` gave every user each run's full `domain_list`. It now returns
-    a `domain_count` instead (this also removes the multi-MB payload), and
-    non-admins only see runs that assessed one of their domains.
-  - `GET /api/schedules` is reduced for non-admins to schedules touching their
-    domains, plus estate-wide jobs, with name, interval, next/last run and
-    status only.
-  - `/api/ct/stats`, `/api/ct/timeline` and `/api/roadmap/stats` are now
-    computed over the user's domains.
-  - `/api/ct/stats` now counts the latest CT query per domain. It used to sum
-    every query, so each CT run counted the same certificates again.
-  - The Scan tab's Export buttons called `/api/export` without the `/app`
-    prefix and got 404 in production.
-  - CSV exports now fill the `key_types` column. Exports no longer repeat a
-    domain that belongs to several organisations, and a run's metadata is
-    found even when the run is older than the last 50.
-- **Security — spoofable client IP** (§8.8 #6). The `/login` and `/forgot`
-  rate limits and the audit log used the leftmost `X-Forwarded-For` value,
-  which the client controls (nginx appends to it). They now trust a single
-  configurable header, and only when the request comes from a trusted proxy:
-  `dashboard.client_ip_header` (default `X-Real-IP`) and
-  `dashboard.trusted_proxies` (default loopback), or `PQC_CLIENT_IP_HEADER`
-  and `PQC_TRUSTED_PROXIES`. For `X-Forwarded-For` the rightmost element is
-  used. **Behind the Cloudflare Tunnel, set
-  `PQC_CLIENT_IP_HEADER=CF-Connecting-IP`** (or configure nginx `real_ip`).
-  Use nginx `real_ip` instead if nginx also accepts connections that do not
-  come through the tunnel. The nginx sample and the env template document both
-  options.
-- **Domain view lost its TLS ports after a score-only reassessment** (§8.8 #7).
-  `/api/domain/<domain>` read the ports from the newest assessment's run, which
-  has no raw scans after `/api/reassess` or `scripts/reassess_all.py`. Ports and
-  `scans` now come from the newest run that probed the domain
-  (`Database.latest_network_scans_for`), which the response names as
-  `probed_run_id` / `probed_at`. This also stops the endpoint from loading every
-  raw scan of every run to return five.
 - **Certificate chain analysis only saw the leaf** (§8.8 #4). On Python 3.13,
   `get_verified_chain()` returns DER bytes, so the `.public_bytes()` call failed
   and the code silently fell back to the leaf. Intermediate and root checks never
@@ -364,8 +329,8 @@ This project uses [Semantic Versioning](https://semver.org/).
   offered-group data and were graded on the "negotiated" PQC basis, and every
   assessment said `service_type = web_primary`. They now use the first
   successful direct-TLS port (443 > 8443 > 465 > 993 > 995 > 636 > 5061, then
-  any other). Hosts that answer only on STARTTLS ports skip these three probes
-  (offered groups over SMTP STARTTLS follow in the next delta). `service_type`
+  any other). Hosts that answer only on STARTTLS ports skip the chain and cipher
+  probes; their offered groups are read over STARTTLS (see Added). `service_type`
   follows the same port. CDN detection still reads HTTP headers from a web
   port. A chain analysed on a non-HTTP port no longer gets the "HSTS missing"
   finding or the −5 chain penalty, and the CBOM leaves `hsts` out for it.
@@ -389,6 +354,42 @@ This project uses [Semantic Versioning](https://semver.org/).
   **Expect lower cipher scores** where these suites are accepted. The CBOM
   marks a single TLS 1.3 suite as `server-preferred` only in old blobs, and it
   now has IANA code points for the two EXPORT suites.
+- **HSTS was reported missing on sites that redirect `/`.** The header check read
+  only the response to `HEAD /`; when that is a redirect without the header (some
+  sites redirect `/` to a language path), the domain got a "no HSTS" finding. Redirects that
+  stay on the same host, scheme and port are now followed (at most 3, within the
+  same timeout). Takes effect when a domain is rescanned.
+- **Certificates with the final PQC OIDs were classified as classical.** The CT
+  Monitor only knew draft and test OIDs. It now recognises ML-DSA (RFC 9881),
+  SLH-DSA and HashSLH-DSA (RFC 9909), ML-KEM (RFC 9935), HSS/LMS and XMSS (RFC 9802)
+  and composite ML-DSA (RFC 10073). Scans and the CBOM use the same table; the CBOM
+  describes a composite key as such, not as plain ML-DSA.
+- **CT Monitor reported "0 PQC certificates" when crt.sh had failed.** Errors were
+  logged at debug level only and shown as an empty result, in the page, the
+  command and the DNS enumeration. Each domain now shows its total, source and
+  error, and a failed query no longer resets the counters.
+- CT certificates: the SHA-256 fingerprint was the crt.sh id or, for certificates
+  signed with SHA-384/512, that hash; both went into the CBOM. Certificates with IP
+  address SANs made the run fail. crt.sh pre-certificates were counted twice.
+  Querying a domain again now replaces its certificates and removes the rows with
+  an invalid fingerprint.
+- CT Monitor input is validated: names went into the crt.sh URL as typed.
+- The Dashboard's Key column and the domain view's "Key:" line always showed "—":
+  they read a field the API does not return. They show the certificate key types
+  of the assessment (`key_types`).
+- **Domain view lost its TLS ports after a score-only reassessment** (§8.8 #7).
+  `/api/domain/<domain>` read the ports from the newest assessment's run, which
+  has no raw scans after `/api/reassess` or `scripts/reassess_all.py`. Ports and
+  `scans` now come from the newest run that probed the domain
+  (`Database.latest_network_scans_for`), which the response names as
+  `probed_run_id` / `probed_at`. This also stops the endpoint from loading every
+  raw scan of every run to return five.
+- **Roadmap target dates were in the past.** Phase 2 dates were counted back from a
+  fixed 2026-12-31 deadline, so every new plan had them between July and November
+  2026. They now follow the documented window, 6 to 18 months from the day the
+  plan is generated. Phase 3 keeps its planned dates (2027-06-30 onwards), moved
+  only when the domain's Phase 2 work ends later. "Today" is read when a plan is
+  generated; it used to be the start date of the web process.
 - **`pqc_monitor.py community …` used the wrong database** (§8.8 #10). The
   subcommands read `ctx.obj.get("db_path")`, but `ctx.obj` is
   `{"config": {...}}`, so they always opened, or silently created, the relative
@@ -425,19 +426,53 @@ This project uses [Semantic Versioning](https://semver.org/).
     escaped at all. These were admin-only (self-)XSS vectors. The values now
     travel in `data-*` attributes (`this.dataset.name`). This covers 8 admin
     handlers and 2 dashboard handlers.
+- `scripts/audit_db_consistency.py` warned about the `group_enum` and
+  `dns_status` enrichment types as unknown; they (and `tls12_groups`) are
+  now known types.
+- Two `test_trends.TestTrendsAPI` tests (`test_admin_sees_all`,
+  `test_analyst_scoped_to_own_domains`) had been failing since 2026-10
+  (§8.8 #8). Their fixture had fixed July/August 2026 dates, which aged out of
+  the stale window because the API computes trends as of now. The dates are
+  now relative to the clock.
 
-### Notes
-- No schema change (still v18; v19 reserved for TOTP). Export reads are
-  index seeks by domain (`latest_assessments_for`, `latest_network_scans_for`,
-  `latest_extra_for`, `ct_certificates_for` in `data/database.py`).
-  Measured on the test fixture: 500 domains × 10 runs in about 0.5 s,
-  producing a 6 MB file.
-- Data comes from the latest scan that actually probed each domain, not the
-  run of the latest assessment: a score-only reassessment writes a new run
-  that has no raw scans.
-- The CA chain only appears for domains whose chain was analysed. Before the
-  chain fix below (§8.8 #4), `chain_validator` stored only the leaf certificate
-  on Python 3.13. Intermediates and roots appear once a domain is rescanned.
+### Upgrade notes
+- **Back up the database first.** Schema migration **v19** (`login_devices`) runs
+  at the first start. It also clears failed-login counts and existing account
+  locks. TOTP 2FA, planned as v19 until now, moves to v20.
+- **Session key.** Set `PQC_SECRET_KEY` to a random value of 16 characters or more.
+  Template and shorter values are refused, and with `https_enabled: true` the
+  application then does not start. If the key in use changes, every user has to
+  sign in again. Where a template key was live, treat existing sessions as
+  compromised and review the audit log.
+- **Password-reset e-mails** need `reset.base_url`; none is sent while it is blank.
+- **Client IP.** Behind a Cloudflare Tunnel set
+  `PQC_CLIENT_IP_HEADER=CF-Connecting-IP`, or configure nginx `real_ip`.
+  Otherwise all clients share one rate-limit bucket.
+- **Internal deployments** must set `scanning.allow_private_addresses: true`, or
+  names with private addresses are no longer scanned.
+- **Audit log.** Events older than 13 months are deleted from the first scheduler
+  start. Set `audit.retention_months` before upgrading to keep more (`0` = all).
+- **Repair stored data** once, in this order (no network traffic):
+  `scripts/backfill_services_assessed.py`, then `scripts/reassess_all.py`. Both
+  accept `--dry-run`. The other scanner fixes reach each domain at its next scan.
+- **CT Monitor:** query each monitored domain again to replace its stored
+  certificates. A free Cert Spotter key (`PQC_CERTSPOTTER_KEY`) is recommended
+  in production.
+- **Roadmaps saved in the database** keep their old dates. Generate them again with
+  *Save to database* ticked (Roadmap tab, administrators).
+- **Docker** now needs `config/config.yaml` and a session key, and publishes the
+  application on localhost only.
+- No new runtime dependency; the ones removed can stay installed. The systemd units
+  have not changed; the nginx sample and the environment template have new optional
+  settings.
+- `scripts/deploy.sh` does not delete files removed from the repository
+  (`scanner/crypto_extractor.py`), and does not restart the services when only
+  `VERSION` changes. Use `scripts/sync-tree.sh --prune` to list leftovers, and
+  restart `pqc-monitor-web` if the interface still shows the old version.
+
+### Known issues
+- A roadmap has no action for servers that offer a PQC group but do not select it
+  for browsers; the finding is shown in the domain view.
 
 ---
 

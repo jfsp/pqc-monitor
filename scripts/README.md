@@ -35,6 +35,7 @@ kept (history preserved), the dashboard shows the newest per domain.
 | `--db PATH` | override the database path directly |
 | `--rescan` | full network rescan (heavy); default is score-only |
 | `--only-missing` | only domains lacking a `cipher_enum` blob |
+| `--only-missing-groups` | only domains lacking a `group_enum` blob (use with `--rescan`) |
 | `--workers N` | parallelism (default 2; capped at 4 with `--rescan`) |
 | `--sleep S` | delay between domains (default 0 score-only, 2.0 rescan) |
 | `--limit N` | process at most N domains (staged rollout / smoke test) |
@@ -54,9 +55,28 @@ python3 scripts/reassess_all.py --rescan --only-missing --workers 2 --sleep 3
 
 On the production Google Cloud VM, prefer the defaults (2 workers,
 score-only). For a large `--rescan`, stage with `--limit 20` first and keep
-`--sleep` ≥ 2 to spread outbound connections. SSL Labs is **not** triggered
-by this script even in `--rescan` mode (it only reads SSL Labs cache, same
-as a normal scan) — fresh SSL Labs assessments remain on-demand from the UI.
+`--sleep` ≥ 2 to spread outbound connections. SSL Labs is never
+contacted by this script: its results come from the weekly sweep, or on demand
+from the UI.
+
+When upgrading to 1.13.0, run `backfill_services_assessed.py` first and then this
+script in score-only mode.
+
+---
+
+## backfill_services_assessed.py
+
+Fills `services_assessed` and `key_types` on assessment rows that were stored
+without them (written between 2026-07-12 and the upgrade to 1.13.0). The values come
+from the raw scans of the same run or, for score-only reassessments, of the
+domain's newest probed run before it. No network. Run it once after upgrading.
+
+| Flag | Description |
+|------|-------------|
+| `--config PATH` | config.yaml (to locate db_path) |
+| `--db PATH` | override the database path directly |
+| `--dry-run` | report changes without writing |
+| `--same-run-only` | do not fall back to an earlier probed run |
 
 ---
 

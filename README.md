@@ -1,4 +1,4 @@
-# PQC-Monitor v1.12.0
+# PQC-Monitor v1.13.0
 
 **Post-Quantum Cryptography Readiness Monitor**
 
@@ -28,6 +28,9 @@ tracking readiness for Post-Quantum Cryptography (PQC) migration. It provides:
 
 - TLS/certificate discovery and analysis across a list of domains
 - Scoring against NIST SP 800-131Ar3, BSI TR-02102-1, and CCN-STIC-221
+- Detection of the post-quantum key-exchange groups a server offers, over HTTPS and
+  mail STARTTLS, and of servers that offer one but still select a classical group
+  for browsers
 - Certificate Transparency log monitoring for PQC certificate deployments
 - PQC migration roadmap generation with phased action plans
 - Role-based web interface: **Admin**, **Community Manager** and **Analyst** roles,
@@ -43,6 +46,8 @@ tracking readiness for Post-Quantum Cryptography (PQC) migration. It provides:
   certificates, keys, algorithms with NIST quantum security levels) as a
   CycloneDX 1.6 (or 1.7) Cryptography Bill of Materials, ready for CBOMkit,
   Dependency-Track or any CycloneDX tool
+- **Algorithm search** over that inventory: which services use a given algorithm,
+  curve, key size or hash
 
 ---
 
@@ -75,7 +80,7 @@ tracking readiness for Post-Quantum Cryptography (PQC) migration. It provides:
 pqc-monitor/
 ├── VERSION                     # Single source of truth for version string
 ├── version.py                  # Python version module (reads VERSION)
-├── pqc_monitor.py              # CLI entry point (13 commands + `community` group)
+├── pqc_monitor.py              # CLI entry point (15 commands + `community` group)
 ├── app_factory.py              # Flask application factory (RBAC, CSRF, mailer wiring)
 ├── app_routes.py               # Analyst / community-manager /app/* blueprint
 ├── install.sh                  # Installer: --demo (dev) / --production
@@ -105,6 +110,8 @@ pqc-monitor/
 │   ├── dns_enumerator.py       # CT SANs + wordlist + DNSDumpster + passive DNS fallback
 │   ├── cdn_detector.py         # CDN detection (Cloudflare, Fastly, Akamai …)
 │   ├── crypto_assessor.py      # Multi-guideline scoring engine
+│   ├── reassess.py             # Score-only re-assessment of one stored scan
+│   ├── net.py                  # Outbound connections: public addresses only, time limits
 │   ├── ssllabs_client.py       # Qualys SSL Labs API v4 client (display-only grade)
 │   ├── ssllabs_sweep.py        # Throttled SSL Labs collection job (weekly schedule)
 │   ├── dns_status.py           # DNS presence check for no-TLS domains
@@ -123,6 +130,8 @@ pqc-monitor/
 ├── dashboard/
 │   └── app.py                  # Embedded dashboard HTML/JS (version-templated)
 │
+├── static/                     # Public files served under /assets/ (Chart.js)
+│
 ├── data/
 │   ├── database.py             # SQLite storage layer
 │   ├── migrations.py           # Incremental schema versioning (current: v19)
@@ -137,7 +146,8 @@ pqc-monitor/
 ├── reports/
 │   ├── report_generator.py     # CSV / JSON / plain-text export
 │   ├── community_report.py     # Group Report build / CSV / PDF (weasyprint)
-│   └── cbom.py                 # CycloneDX CBOM export per organisation
+│   ├── cbom.py                 # CycloneDX CBOM export per organisation
+│   └── algo_search.py          # Algorithm search over an organisation's CBOM
 │
 ├── scripts/                    # Operational scripts — see scripts/README.md
 │
@@ -153,8 +163,8 @@ pqc-monitor/
 │   ├── pqc-monitor.env         # Environment file template
 │   └── nginx-pqc-monitor.conf  # Sample nginx reverse proxy config
 │
-├── docs/                       # DATABASE.md, historical handovers, presentation
-├── tests/                      # 716 unit tests
+├── docs/                       # User manual, DATABASE.md, CBOM algorithm search, presentation
+├── tests/                      # 839 unit tests
 └── config/
     └── config.yaml.example     # Annotated configuration template
 ```
@@ -167,11 +177,11 @@ The version is stored in the `VERSION` file at the project root. It is the
 single source of truth — all other components read from it:
 
 ```
-cat VERSION         # 1.12.0
+cat VERSION         # 1.13.0
 ```
 
 ```python
-from version import VERSION   # "1.12.0"
+from version import VERSION   # "1.13.0"
 ```
 
 The version appears in:
@@ -179,7 +189,7 @@ The version appears in:
 - The login page footer
 - The admin panel header
 - `pqc_monitor.py --version`
-- `GET /api/version` → `{"version": "1.12.0", "name": "PQC-Monitor"}`
+- `GET /api/version` → `{"version": "1.13.0", "name": "PQC-Monitor"}`
 
 To release a new version, update `VERSION` and add a CHANGELOG entry.
 No other source files need editing.
@@ -640,13 +650,32 @@ sudo ./install.sh --production
 # 4. Restart services
 sudo systemctl start pqc-monitor.target
 
-# 4a. When upgrading to 1.12.0: create the new automatic schedules once
+# 4a. When upgrading from a version before 1.12.0: create the automatic schedules once
 sudo -u pqcmonitor /opt/pqc-monitor/.venv/bin/python3 \
     /opt/pqc-monitor/scripts/schedule_audit.py --create-monthly --refresh-dns
 
 # 5. Verify
 sudo systemctl status pqc-monitor-web
 journalctl -u pqc-monitor-web -n 20
+```
+
+**Upgrading to 1.13.0.** This release fixes critical security defects. Back up the
+database first, and read the *Upgrade notes* in [CHANGELOG.md](CHANGELOG.md). In short:
+
+- Set a random `PQC_SECRET_KEY` (16 characters or more). Template and short keys are
+  refused, and with `https_enabled: true` the application does not start without a
+  usable one. A new key signs everybody out once.
+- Set `reset.base_url` if you use password-reset e-mails, and
+  `PQC_CLIENT_IP_HEADER=CF-Connecting-IP` behind a Cloudflare Tunnel.
+- Internal deployments: set `scanning.allow_private_addresses: true`.
+- Audit events older than 13 months are deleted unless `audit.retention_months` says
+  otherwise.
+- Repair the stored assessments once (no network traffic; add `--dry-run` to preview):
+
+```bash
+cd /opt/pqc-monitor
+sudo -u pqcmonitor .venv/bin/python3 scripts/backfill_services_assessed.py --config /etc/pqc-monitor/config.yaml
+sudo -u pqcmonitor .venv/bin/python3 scripts/reassess_all.py --config /etc/pqc-monitor/config.yaml
 ```
 
 The installer preserves `/etc/pqc-monitor/config.yaml` and
@@ -670,11 +699,12 @@ sudo -u pqcmonitor /opt/pqc-monitor/.venv/bin/python3 \
     -m unittest discover -s /opt/pqc-monitor/tests -p 'test_*.py'
 ```
 
-775 tests covering: scoring engine, database layer, guidelines JSON, scanner
+839 tests covering: scoring engine, database layer, guidelines JSON, scanner
 modules, CDN detection, certificate chain validation, cipher enumeration,
 STARTTLS/MX handling, SSL Labs client and sweep, scheduler, DNS status of
 no-TLS domains, trends, CT monitor, roadmap generator, CBOM export,
-communities/organisations, and the RBAC auth layer.
+algorithm search, communities/organisations, the RBAC auth layer, and regressions of
+the security audit.
 
 `pip install -r requirements-dev.txt` adds the official CycloneDX schema
 validator, so `tests/test_cbom.py` also validates the generated CBOMs against

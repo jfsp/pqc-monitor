@@ -22,7 +22,8 @@ What shipped:
   (STARTTLS/SSL, Gmail app-password / Proton Bridge). Failures never raise into
   the request path.
 - **Reset flow** — public `/forgot` + `/reset/<token>`; single-use SHA-256-
-  hashed tokens, default 45-min TTL, newest-token-wins; generic responses;
+  hashed tokens, default 45-min TTL, newest-token-wins (since v1.13.0 up to five
+  links stay valid and using one cancels the rest); generic responses;
   per-IP rate limit; audited; no auto-login.
 - **Session invalidation on change** — `users.session_epoch` bumped by
   `set_password`, written into the session at login, checked in
@@ -87,8 +88,9 @@ correctly no old-password, accepts `{"must_change": true}`), `app_factory.py`
 hardening).
 
 Key facts that constrain the design:
-- **Schema version is 18** (v18 = `password_reset_tokens`,
-  `users.must_change_password`, `users.session_epoch`). Add new migrations at
+- **Schema version is 19** (v18 = `password_reset_tokens`,
+  `users.must_change_password`, `users.session_epoch`; v19 = `login_devices`,
+  released in v1.13.0). Add new migrations at
   the END of `MIGRATIONS` in `data/migrations.py` — never edit existing entries.
   **v19 = login throttling; Phase 2 TOTP 2FA is v20** (always take the next free number). Runner:
   `apply_migrations()` is idempotent and tolerates "column already present".

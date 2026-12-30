@@ -27,7 +27,7 @@ of externally visible cryptography, not of the organisation's whole estate
 |---------|-------------|
 | TLS on the scanned ports: 443, 8443, 465, 993, 995, 636 and STARTTLS 25, 587, 2525, 143, 110 (389 is probed, but LDAP STARTTLS is not implemented) | SSH, IKE/IPsec, VPN, RDP, QUIC-only services |
 | TLS 1.3 key-exchange groups the server **offers** (classical, hybrid, pure ML-KEM), also over SMTP/IMAP/POP3 STARTTLS for mail-only hosts | DNSSEC algorithms (only a yes/no flag is stored) |
-| TLS 1.2 ECDHE curves the server accepts, on the direct-TLS port (`tls12_groups`; a domain last scanned before this was added shows only `ECDHE` until it is rescanned) | S/MIME, code signing, document signing, HSM and application keys |
+| TLS 1.2 ECDHE curves the server accepts, on the direct-TLS port (`tls12_groups`; a domain last scanned before v1.13.0 shows only `ECDHE` until it is rescanned) | S/MIME, code signing, document signing, HSM and application keys |
 | Cipher-suite algorithms (key exchange, authentication, bulk cipher, MAC/PRF), TLS 1.2 and TLS 1.3 | Internal services, anything not in an organisation |
 | Server certificate, the CA chain as the server sends it, and CT-log certificates still valid (the newest 20 per domain; from Cert Spotter, crt.sh as fallback, optionally ctlogs.dev) | Client certificates, mutual-TLS trust stores |
 
@@ -39,8 +39,8 @@ Limits to keep in mind when reading results:
   the suite and the certificate seen in one handshake. A host with only
   STARTTLS services (25, 587, 2525, 143, 110) gets its offered groups over
   STARTTLS, but no cipher-suite enumeration and no chain.
-- **Older scans hold less.** A domain last scanned before deltas 07, 10 and 12
-  (HANDOVER §8.8) has the leaf only (no `certificate chain (intermediate|root)`),
+- **Older scans hold less.** A domain last scanned before v1.13.0 has the leaf
+  only (no `certificate chain (intermediate|root)`),
   only the server-preferred TLS 1.3 suite (`cipher-suites-source =
   server-preferred`), and an EC curve guessed from the key size
   (`curve-inferred-from-key-size`). Rescan to refresh.
@@ -156,7 +156,7 @@ Useful consequences:
 | RSA (any size) | `RSA` | Keys, key transport, authentication and signatures. Also composite ML-DSA signatures with an RSA part (`…-RSA3072-…`), which stay protected by ML-DSA |
 | RSA keys below 3072 bits | `RSA-1024, RSA-2048` with exact | Key sizes appear only on certificate keys |
 | A curve, e.g. P-256 | `1.2.840.10045.3.1.7` | Groups (TLS 1.3 and TLS 1.2) and certificate keys. Brainpool: `1.3.36.3.3.2.8.1.1.7` (P256r1), `.11` (P384r1), `.13` (P512r1) |
-| CA keys on a curve (e.g. P-256) | `1.2.840.10045.3.1.7`, then keep the rows whose context is `certificate chain (intermediate)` or `(root)` | Needs the full chain (domains scanned since delta 07) |
+| CA keys on a curve (e.g. P-256) | `1.2.840.10045.3.1.7`, then keep the rows whose context is `certificate chain (intermediate)` or `(root)` | Needs the full chain (domains scanned with v1.13.0 or later) |
 | X25519 | `x25519` with exact | `direct = no` rows are the classical half of `X25519MLKEM768`, still protected by ML-KEM |
 | Finite-field DH | `FFDH` | Matches `FFDHE`, `FFDH` and `FFDHE-ffdhe…` groups |
 | SHA-1 | `SHA-1` or `1.3.14.3.2.26` | The fragment also matches `HMAC-SHA-1`, `RSA-PKCS1-1.5-SHA-1`, `ECDSA-SHA-1` |

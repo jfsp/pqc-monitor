@@ -15,7 +15,8 @@ import os
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -167,6 +168,62 @@ class TestPhaseAssignment(unittest.TestCase):
                   if (i["phase"] if isinstance(i, dict) else i.phase) == PHASE_3
                   and "CDN" in (i.get("action","") if isinstance(i,dict) else i.action)]
         self.assertGreater(len(p3_cdn), 0)
+
+
+# ── Target date tests ─────────────────────────────────────────────────────────
+
+class TestTargetDates(unittest.TestCase):
+    """Dates count from the day the plan is generated, whenever that is."""
+
+    # Triggers every Phase 1 and Phase 2 action, plus the CDN one in Phase 3
+    FULL = dict(
+        tls_versions=["TLSv1.0"], cdn_name="Cloudflare", cert_expiry_days=-5,
+        cipher_suites=["TLS_RSA_WITH_RC4_128_SHA"],
+        findings=[
+            _finding("critical", "hash", "SHA-1 signature"),
+            _finding("high", "key_size", "RSA-2048"),
+            _finding("critical", "chain", "Incomplete chain"),
+            _finding("medium", "chain", "HSTS header not present"),
+            _finding("low", "chain", "No DNS CAA record found"),
+        ])
+
+    def _items(self, today, **kw):
+        with mock.patch("roadmap.generator._today", return_value=today):
+            return generate_domain_roadmap(_assessment(**kw)).items
+
+    def _dates(self, items, phase):
+        return [date.fromisoformat(i["target_date"]) for i in items
+                if i["phase"] == phase]
+
+    def test_no_target_date_in_the_past(self):
+        for today in (date(2026, 12, 30), date(2028, 2, 29), date(2031, 5, 1)):
+            with self.subTest(today=today):
+                items = self._items(today, **self.FULL)
+                self.assertEqual(len(self._dates(items, PHASE_2)), 6)
+                for i in items:
+                    self.assertGreaterEqual(i["target_date"], str(today), i["action"])
+
+    def test_phases_follow_their_documented_windows(self):
+        today = date(2026, 12, 30)
+        items = self._items(today, **self.FULL)
+        p1, p2, p3 = (self._dates(items, p) for p in (PHASE_1, PHASE_2, PHASE_3))
+        self.assertLessEqual(max(p1), today + timedelta(days=183))    # ≤ 6 months
+        self.assertGreaterEqual(min(p2), today + timedelta(days=180))
+        self.assertLessEqual(max(p2), today + timedelta(days=548))    # ≤ 18 months
+        self.assertGreaterEqual(min(p3), max(p2))
+
+    def test_phase3_dates_kept_without_phase2_work(self):
+        items = self._items(date(2026, 12, 30))
+        self.assertEqual(self._dates(items, PHASE_2), [])
+        self.assertEqual(min(self._dates(items, PHASE_3)), date(2027, 6, 30))
+
+    def test_today_is_read_at_generation_not_at_import(self):
+        a = self._items(date(2027, 1, 1), **self.FULL)
+        b = self._items(date(2027, 2, 1), **self.FULL)
+        for phase in (PHASE_1, PHASE_2):
+            self.assertEqual({y - x for x, y in zip(self._dates(a, phase),
+                                                    self._dates(b, phase))},
+                             {timedelta(days=31)})
 
 
 # ── Item completeness tests ───────────────────────────────────────────────────

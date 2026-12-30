@@ -49,7 +49,7 @@ Domains are grouped for reporting via `organisations` (+ country tags),
 ### scan_runs
 One row per run. `run_id` is an 8-char hex string (the app's key; the
 INTEGER `id` is unused by joins). `status` is `running` → `completed` /
-`partial` / `failed`. `domain_list` is a JSON array of the domains targeted.
+`partial` / `failed` / `interrupted`. `domain_list` is a JSON array of the domains targeted.
 Reassessment runs carry a `notes` like `reassess-all (score-only)`.
 
 ### raw_scans
@@ -64,7 +64,7 @@ all with `success=0`. It is the *assessment* that must render this as `na`.
 
 ### assessments
 The scored result. `run_id` + `domain` + `assessed_at`. `score` 0–100,
-`level` ∈ {`na`, `critical`, `weak`, `moderate`, `good`, `excellent`}.
+`level` ∈ {`na`, `critical`, `weak`, `moderate`, `ready`}.
 `services_assessed` is how many `raw_scans` succeeded for this assessment —
 **`services_assessed=0` means no TLS handshake succeeded**, so the only
 valid `level` for such a row is `na`. `findings_json` is a JSON array of
@@ -78,8 +78,9 @@ finding dicts (`severity`, `category`, `message`, `guideline`,
 
 ### domain_extra
 Enrichment, one row per `(run_id, domain, data_type)`. `data_type` is one
-of: `cipher_enum`, `chain`, `cdn`, `ssllabs`, `dns_enum`. `json_data` is the
-blob. Read the latest per type across runs with
+of: `cipher_enum`, `chain`, `cdn`, `ssllabs`, `dns_enum`, `group_enum`,
+`tls12_groups` (since 1.13.0), `dns_status`. `json_data` is the blob. Read the
+latest per type across runs with
 `Database.get_latest_domain_extra(domain, data_types=[...])`.
 
 Notable blob shapes:
@@ -87,6 +88,14 @@ Notable blob shapes:
   `tls_version`, `bits`, `category`, `security_level`), plus
   `recommended_count` / `acceptable_count` / `deprecated_count` /
   `disallowed_count` and `tls13_supported` / `tls12_supported`.
+- `group_enum`: `offered_groups[]` and `pqc_groups[]`, the basis of PQC grading.
+  Since 1.13.0 also `starttls`, `browser_group` (what the server selects for a
+  browser), `pqc_selected` (`false` = PQC offered but not used by browsers, NULL =
+  not probed) and `server_group_order`.
+- `tls12_groups`: `offered_groups[]` = curves accepted for TLS 1.2 ECDHE. Inventory
+  only, not scored.
+- `dns_status`: `status` (`resolvable`, `nxdomain`, `no_address`, `dns_error`) and
+  `since`, for domains without TLS.
 - `ssllabs`: `grade` (worst across endpoints), `grades[]`, `endpoints[]`,
   `test_time`, `report_url`. Display-only — never feeds the score.
 - `dns_enum`: `mx_hosts[]`, `subdomains[]`, `tls_candidates[]`
@@ -262,5 +271,5 @@ sqlite3 /var/lib/pqc-monitor/pqc_monitor.db "PRAGMA integrity_check; PRAGMA fore
 
 ---
 
-*Schema generated from `data/database.py` as of v1.9.1 (2026-07-10). If the
-schema changes, regenerate this table list rather than editing by hand.*
+*Table list first generated from `data/database.py` at v1.9.1 and updated for v1.13.0
+(schema v19). `data/database.py` and `data/migrations.py` are authoritative.*

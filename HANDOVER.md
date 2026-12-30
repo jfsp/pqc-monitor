@@ -1,8 +1,8 @@
 # PQC-Monitor — Developer Handover Document
 
-**Version:** 1.12.0 (released, tag `v1.12.0`)
-**Date:** 2026-10-16 (CBOM export, unreleased; §2.12d)
-**Status:** Active development — v1.12.0: time-based Trends tab (snapshot/activity views, org/community scope, RBAC-scoped API, cached); DB-driven scheduler (APScheduler removed) with no-TLS rescan, DNS presence tracking and throttled SSL Labs sweep; domain detail screen. No schema change since v18. Production is a small VM (2 vCPU, ~1 GB RAM) behind a Cloudflare Tunnel — keep per-request work index-only and bounded (see §2.12c). Scheduler/sweep deployed and confirmed working 2026-09-19; follow-up debugging continues in a separate session (§2.12b "Open"). **Unreleased (2026-10-16):** per-organisation CycloneDX CBOM export (§2.12d). A code review the same day found defects, two of them serious (a persistence regression and in-app reassessment wiping PQC status). All are fixed in deltas 01–13 (§8.8), which have post-deploy steps (backfill, reassess_all, `PQC_CLIENT_IP_HEADER`, rescans)
+**Version:** 1.13.0 (released, tag `v1.13.0`)
+**Date:** 2026-12-30
+**Status:** Active development — v1.13.0: per-organisation CycloneDX CBOM export and algorithm search; offered groups over STARTTLS, TLS 1.2 curves and the "PQC offered but not selected by browsers" check; Cert Spotter as CT source; audit log retention; login throttling (**schema v19**). It also closes the code review of 2026-10-16 (§8.8) and the security audit of 2026-12-26 (§8.9), with three critical vulnerabilities. Release contents and upgrade steps: §2.12h. Production is a small VM (2 vCPU, ~1 GB RAM) behind a Cloudflare Tunnel — keep per-request work index-only and bounded (see §2.12c)
 **Purpose:** Context transfer for continuing development in a new session
 **Repository:** https://github.com/jfsp/pqc-monitor
 
@@ -29,7 +29,7 @@
 PQC-Monitor is an open-source platform for assessing the Post-Quantum Cryptography (PQC) readiness of internet-facing services within a sector or region. It performs passive TLS/certificate reconnaissance, scores each domain against regulatory guidelines (NIST SP 800-131Ar3, BSI TR-02102-1, CCN-STIC-221), tracks migration progress over time, and generates actionable migration roadmaps.
 
 **Technology stack:**
-Python 3.10+ · Flask 3.x · SQLite (WAL mode) · Gunicorn (production) · Werkzeug password hashing · dnspython · Chart.js (dashboard) · Jinja2 templates. The scheduler is a DB-driven ticker thread since v1.12.0 (APScheduler is no longer used at runtime; it may remain in `requirements.txt` until removed).
+Python 3.10+ · Flask 3.x · SQLite (WAL mode) · Gunicorn (production) · Werkzeug password hashing · dnspython · Chart.js (dashboard) · Jinja2 templates. The scheduler is a DB-driven ticker thread since v1.12.0 (APScheduler was dropped from `requirements.txt` in v1.13.0).
 
 **Deployment model:**
 Two systemd services — `pqc-monitor-web` (Gunicorn) and `pqc-monitor-scheduler` (DB-driven scheduler daemon, `pqc_monitor.py scheduler-daemon`) — managed by `pqc-monitor.target`. Since v1.12.0 the scheduler `Wants=` (not `Requires=`) the web service, so web restarts no longer restart it. Nginx reverse proxy (behind a Cloudflare Tunnel in production). Runs as the `pqcmonitor` system user. Runtime data under `/var/lib/pqc-monitor/`, code under `/opt/pqc-monitor/`.
@@ -106,14 +106,8 @@ copy it to `/etc/systemd/system/` and `systemctl daemon-reload` by hand.
 | 1.9.1 | Fix: MX priority/non-FQDN normalisation (+ DB repair script); SMTP/STARTTLS reported no-TLS on 465/587/2525 (protocol-based dispatch, added 2525) |
 | 1.11.0 | User management Phase 1 (mailer, `/forgot` + `/reset`, `session_epoch`, `must_change_password`, CSRF, auth hardening; **schema v18**); schedule coverage audit + monthly auto-schedule; dashboard shows TLS-serving ports |
 | 1.10.0 | **PQC detection was broken for every server ever scanned** — rewritten to enumerate the key-exchange groups the server *offers* (raw ClientHello + HelloRetryRequest). New `scanner/group_enum.py`, `scripts/pqc_selftest.py`, GREASE soundness control, `domain_extra` index fix (full table scan → indexed) |
-| Unreleased | **CBOM export** per organisation (CycloneDX 1.6 default / 1.7): `reports/cbom.py`, `GET /app/api/organisations/<id>/cbom`, `pqc_monitor.py cbom`, permission `cbom.export`; `/api/organisations` returns community orgs to community managers (+ `domains` for non-admins) |
-| Unreleased | **Algorithm search** over an org's CBOM: `reports/algo_search.py`, `GET /app/api/organisations/<id>/algorithms`, `pqc_monitor.py algo-search` (CSV, `--all-orgs`), Algorithms tab, `docs/CBOM-algorithm-search.md`; CBOM certificate occurrences name the certificate role |
-| Unreleased | **TLS 1.2 ECDHE curve enumeration** (`enumerate_tls12_groups()`, `domain_extra['tls12_groups']`, inventory only, no score change); CBOM renders TLS 1.2 groups, brainpool curves, `secp224r1` |
-| Unreleased | Group enumeration: `ffdhe4096`, brainpool TLS 1.3 groups (§2.12g) |
-| Unreleased | Fix: HSTS behind a same-host redirect reported as missing (§2.12g) |
-| Unreleased | Fix: Key column always "—" (§2.12g) |
-| Unreleased | **PQC offered but not selected for browsers**: probe, MEDIUM finding, lower score (§2.12g) |
 | 1.12.0 | Time-based **Trends** (`data/trends.py`: calendar buckets, auto granularity, snapshot/activity, org/community scope, RBAC fix, result cache, covering index `idx_assessments_trend`); DB-driven scheduler (`next_run` source of truth, APScheduler removed); no-TLS monthly rescan + `dns_status`; throttled SSL Labs sweep (inline scan lookup removed); domain detail screen (`#domain/<name>`); dashboard loading state; fix: IP-address SANs dropped the domain's result; fix: `/api/domain` never returned `group_enum` |
+| 1.13.0 | **CBOM export** per organisation (CycloneDX 1.6 / 1.7) and **algorithm search** over it (§2.12d–e); scanner: TLS 1.2 ECDHE curves, `ffdhe4096` + brainpool groups, groups over STARTTLS, **PQC offered but not selected for browsers** (§2.12f–g), full certificate chain, primary TLS port, all TLS 1.3 and legacy suites (§8.8); **security audit** fixes, login throttling (**schema v19**), audit log retention (§8.9); CT providers and final PQC OIDs (§8.10); legacy dashboard app removed |
 
 ### 2.8 — v1.8.0 detail
 
@@ -795,7 +789,7 @@ set_real_ip_from ::1; real_ip_header CF-Connecting-IP;` and `$ssl_*`
 variables are empty. Access log uses the `apm_cf` format (request_time,
 upstream timings, cf_ray, request id).
 
-### 2.12d — Unreleased: CBOM export per organisation (2026-10-16)
+### 2.12d — v1.13.0: CBOM export per organisation (2026-10-16)
 
 **Goal.** An organisation can take its cryptographic inventory out of
 PQC-Monitor and load it into its own tools. The format is a CycloneDX
@@ -904,7 +898,7 @@ web restart on `reports/`, `data/`, `auth/`, `admin/` and `dashboard/`.
 4. CLI: `sudo -u pqcmonitor .venv/bin/python pqc_monitor.py --config
    /etc/pqc-monitor/config.yaml cbom --org <id> -o /tmp/org.cdx.json`.
 
-### 2.12e — Unreleased: algorithm search over the CBOM (2026-12-03, ported 2026-12-28)
+### 2.12e — v1.13.0: algorithm search over the CBOM (2026-12-03, ported 2026-12-28)
 
 **Why.** When a classical algorithm, curve, key size or hash is deprecated or
 broken, operators need the list of services that use it. The per-organisation
@@ -960,7 +954,7 @@ inventory of the selected org.
 3. CLI: `sudo -u pqcmonitor .venv/bin/python pqc_monitor.py --config
    /etc/pqc-monitor/config.yaml algo-search --org <id> -m SHA-1 -o -`.
 
-### 2.12f — Unreleased: TLS 1.2 ECDHE curve enumeration (2026-12-03, ported 2026-12-28)
+### 2.12f — v1.13.0: TLS 1.2 ECDHE curve enumeration (2026-12-03, ported 2026-12-28)
 
 **Gap.** `group_enum` probes TLS 1.3 only. For TLS 1.2 the curve is not in
 the suite name and the `ssl` module cannot report it (3.13), so the CBOM
@@ -1032,7 +1026,7 @@ the elliptic curves offered).
 3. Algorithms tab → search `1.2.840.10045.3.1.7`: TLS 1.2-only servers now
    show `ECDH-P-256` with `offered TLS 1.2 ECDHE group`.
 
-### 2.12g — Unreleased: fixes from a comparison with testssl.sh and SSL Labs (2026-12-28)
+### 2.12g — v1.13.0: fixes from a comparison with testssl.sh and SSL Labs (2026-12-28)
 
 PQC-Monitor's results for a production domain were compared with testssl.sh 3.2
 and SSL Labs on 2026-12-28. Each difference is fixed in its own delta (3–6, after
@@ -1140,6 +1134,47 @@ general terms.
     with a strict server order that ranks secp384r1 first, PQC first and one
     tuple; a fake client-order server; assessor; CBOM).
   - Cost: +3 connections per domain that offers PQC.
+
+### 2.12h — v1.13.0: release summary and upgrade (2026-12-30)
+
+v1.13.0 is everything committed after `v1.12.0`. It was delivered as numbered
+deltas ("delta NN" in this document) and all of them are in the release: CBOM (§2.12d),
+01–14 and 24–28 (§8.8, §8.9), S1–S4 (§8.9), 29–30 (§8.10), algorithm search
+(§2.12e), TLS 1.2 curves (§2.12f) and the later deltas 3–6 (§2.12g).
+
+**Upgrading an installation from v1.12.0** (details in CHANGELOG 1.13.0, Upgrade notes)
+1. Back up the database. Migration v19 runs at the first start. Checked on a
+   database created by v1.12.0: it migrates, and v1.12.0 still opens it afterwards.
+2. Before restarting, check `PQC_SECRET_KEY`, `reset.base_url`,
+   `PQC_CLIENT_IP_HEADER` (`CF-Connecting-IP` behind cloudflared),
+   `scanning.allow_private_addresses` and `audit.retention_months`.
+3. Deploy with `scripts/deploy.sh --from v1.12.0`. Web and scheduler restart. No
+   systemd unit changed since v1.12.0.
+4. Once: `scripts/backfill_services_assessed.py`, then `scripts/reassess_all.py`
+   (score-only); `--dry-run` first.
+5. Check `https://<host>/api/version`.
+
+An installation that already runs the deltas only needs the two release commits
+(roadmap dates, documentation): `scripts/deploy.sh --from <last deployed commit>`.
+The web service restarts because `roadmap/` changed.
+
+**Roadmap dates** (`roadmap/generator.py`). Phase 2 dates were counted back from
+`PHASE_2_DEADLINE` (2026-12-31) and `_NOW` was fixed at import. Now `_today()` is read
+per plan, Phase 2 starts at `PHASE_2_START_DAYS` (180) with the same 30-day spacing
+(180–300 days, inside the documented 6–18 months), and Phase 3 keeps its fixed dates
+unless the domain's own Phase 2 ends later. Rows in `roadmaps` keep their old dates
+until regenerated with *Save to database*: the API serves a stored plan when there is
+one. Tests: `tests/test_roadmap.py` `TestTargetDates`.
+
+**Tests:** 839 pass on Python 3.13 with OpenSSL 3.5.9.
+
+**Open after this release**
+- Roadmap dates are estimates from the generation date (below), not regulatory
+  deadlines. Milestones per jurisdiction (EU, ES, DE, …) are a separate feature.
+- The roadmap has no "rank ML-KEM first" step for servers that offer PQC but do
+  not select it (§2.12g).
+- The CSP still needs `'unsafe-inline'` (§8.9).
+- Phase 2 of user management: TOTP 2FA (schema v20), self-service e-mail change.
 
 ### 2.13 — Production actions taken on the live DB (v1.10.0 session)
 
@@ -1283,7 +1318,7 @@ pqc-monitor/
 │   └── store.py            # AuthStore: user/session/domain-list CRUD, reset tokens (SQLite)
 ├── ct/
 │   ├── ct_monitor.py       # Certificate Transparency log monitor
-│   └── providers.py        # CT search: Cert Spotter, crt.sh, ctlogs.dev (NEW, delta 29)
+│   └── providers.py        # CT search: Cert Spotter, crt.sh, ctlogs.dev (NEW v1.13.0)
 ├── dashboard/
 │   └── app.py              # DASHBOARD_HTML SPA + legacy create_app() (dev only)
 ├── data/
@@ -1300,8 +1335,8 @@ pqc-monitor/
 ├── reports/
 │   ├── report_generator.py # CSV/JSON/text export
 │   ├── community_report.py # Group Report: build_report(), export_csv(), export_pdf()
-│   ├── cbom.py             # CycloneDX CBOM per organisation (1.6 / 1.7) (NEW, §2.12d)
-│   └── algo_search.py      # Algorithm search over an org's CBOM (NEW, §2.12e)
+│   ├── cbom.py             # CycloneDX CBOM per organisation (1.6 / 1.7) (NEW v1.13.0, §2.12d)
+│   └── algo_search.py      # Algorithm search over an org's CBOM (NEW v1.13.0, §2.12e)
 ├── scanner/
 │   ├── orchestrator.py     # Scan coordinator (no SSL Labs calls since v1.12.0)
 │   ├── tls_probe.py        # TLS handshake prober
@@ -1314,12 +1349,14 @@ pqc-monitor/
 │   ├── chain_validator.py  # Certificate chain analyser
 │   ├── cert_fields.py      # X.509 fields (signature names incl. PSS/ML-DSA/SLH-DSA,
 │   │                       #   key type + EC curve, DNs) for tls_probe and
-│   │                       #   chain_validator (NEW, delta 12)
+│   │                       #   chain_validator (NEW v1.13.0)
 │   ├── cdn_detector.py     # CDN fingerprinter
 │   ├── dns_status.py       # DNS resolvability status for no-TLS names (NEW v1.12.0)
 │   ├── dns_enumerator.py   # DNS deep-dive (CT SANs + wordlist + DNSDumpster + passive)
 │   ├── reassess.py         # Score-only reassessment of one probed run (shared by
-│   │                       #   /api/reassess and scripts/reassess_all.py) (NEW, delta 03)
+│   │                       #   /api/reassess and scripts/reassess_all.py) (NEW v1.13.0)
+│   ├── net.py              # Outbound connections: public addresses only, overall deadlines,
+│   │                       #   HTTP HEAD (NEW v1.13.0)
 │   ├── service_discovery.py# Port scanner
 │   ├── shodan_client.py    # Shodan integration
 │   ├── ssllabs_client.py   # Qualys SSL Labs API v4 client (display-only grade)
@@ -1347,6 +1384,7 @@ pqc-monitor/
 │   ├── shodan-test.sh      # Shodan API key + plan capability test (NEW v1.8.0)
 │   ├── dnsdumpster-test.sh # DNSDumpster API key test (NEW v1.8.0)
 │   └── wait-for-db.sh      # DB readiness poll for systemd ExecStartPre
+├── static/vendor/          # Chart.js, served under /assets/ (NEW v1.13.0)
 ├── systemd/
 │   ├── pqc-monitor-web.service
 │   ├── pqc-monitor-scheduler.service  # Wants= (not Requires=) web since v1.12.0
@@ -1358,8 +1396,8 @@ pqc-monitor/
 ├── Dockerfile              # Container image (development convenience)
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
-├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW)
-├── tests/                  # 835 tests (597 at v1.12.0 + 238 since);
+├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW v1.13.0)
+├── tests/                  # 839 tests (597 at v1.12.0 + 242 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -1794,6 +1832,13 @@ Also run `python3 -m py_compile scanner/dns_enumerator.py` before deploying.
   (the scan itself has no resume; the SSL Labs sweep does). Deploys that
   touch `scanner/`/`scheduler/` during a monthly run cost a full rerun.
 - **Header nav overflows** horizontally below ~600 px.
+- **`VERSION` is not a restart trigger** in `scripts/deploy.sh` / `sync-tree.sh`
+  (found when preparing v1.13.0). A commit that changes only `VERSION` and
+  documentation is copied without a restart, and the interface shows the old version
+  until `sudo systemctl restart pqc-monitor-web`. Fix: add `VERSION` to
+  `WEB_TRIGGERS` in both scripts.
+- **`scripts/deploy.sh` does not delete** files removed from the repository; list
+  them with `scripts/sync-tree.sh --prune`.
 - Done in delta 28: `apscheduler` dropped from `requirements.txt` (with
   `pyOpenSSL`, `python-nmap`, `httpx`, `python-dateutil` and `rich`, none imported).
 
@@ -1802,7 +1847,7 @@ Also run `python3 -m py_compile scanner/dns_enumerator.py` before deploying.
 Verified against `main` (v1.12.0 + docs commits). None of these items is fixed
 by the CBOM delivery. Each is fixed in its own delta (01–13, stacked on the CBOM
 commit and applied in order); items 12–14 were found while fixing the others.
-Every item below says which delta fixed it.
+Every item below says which delta fixed it. All are released in v1.13.0.
 
 1. **`save_assessment` regression.** Commit `69a9259` (perf: index
    domain_extra…) reverted fix `ae26eef` an hour after it landed. The INSERT
@@ -1948,6 +1993,7 @@ Every item below says which delta fixed it.
 
 Full review of the web app, auth, admin panel, reports, scanners and deployment
 files. Each finding was reproduced against the audited tree before it was fixed.
+All fixes are released in v1.13.0.
 
 **Delta S1 — exposure of accounts, e-mails and password hashes.**
 Tests: `tests/test_security_exfiltration.py`.
@@ -2041,15 +2087,12 @@ scoping and file name.
   127.0.0.1 opt in with `setUpModule`. Tests: `tests/test_private_addresses.py`.
 - 27: legacy `create_app()` removed from `dashboard/app.py` (§9.1). `TestCTAPIEndpoints`
   and `TestRoadmapAPIEndpoints` log in as admin on `app_factory` (`/app/api/...`).
-- 28: dead code removed (CHANGELOG Unreleased, Removed). The suite passes in a
+- 28: dead code removed (CHANGELOG 1.13.0, Removed). The suite passes in a
   clean venv built from the new `requirements.txt`. `systemd/pqc-monitor-scheduler.service`
   still says "APScheduler daemon" in a comment; left alone so the unit is not
   redeployed for a comment.
-- Found, not fixed: `roadmap/generator.py` sets Phase 2 target dates to
-  `PHASE_2_DEADLINE` (2026-12-31) minus 60–180 days, so from now on every
-  generated roadmap shows Phase 2 dates in the past. The anchor and its "BSI
-  2026 mandate" label need a decision against current guidance (BSI, NIST IR
-  8547, EU roadmap) before changing.
+- Fixed in v1.13.0 (§2.12h): `roadmap/generator.py` counted Phase 2 target dates back
+  from a fixed 2026-12-31, so new roadmaps had them in the past.
 - Not done (medium confidence, decision needed): methods used only by tests,
   config keys never read (`scanning.user_agent`, `scheduler.default_interval_days`,
   `logging.*`), `POST /api/dns-enumerate` (no UI caller), `dnsutils` in the image,
@@ -2575,7 +2618,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **835 tests** (597 at v1.12.0 + 238 added since). All pass
+Current suite: **839 tests** (597 at v1.12.0 + 242 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

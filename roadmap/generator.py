@@ -85,10 +85,16 @@ PHASE_DESCRIPTIONS = {
     ),
 }
 
-# Regulatory deadline anchors (used for date estimation)
-_NOW = datetime.now(timezone.utc).date()
-PHASE_2_DEADLINE = date(2026, 12, 31)                  # BSI 2026 mandate
+# Date estimation. Phase 1 and 2 targets count from the day the roadmap is
+# generated: a fixed Phase 2 deadline ended up in the past. Phase 3 has planned
+# dates, moved only when a domain's Phase 2 work ends later.
+PHASE_2_START_DAYS = 180                               # Phase 2 = 6 → 18 months
 PHASE_3_DEADLINE = date(2030, 1, 1)                    # NIST 2030 horizon
+
+
+def _today() -> date:
+    """Today (UTC). Not a module constant: the web workers run for weeks."""
+    return datetime.now(timezone.utc).date()
 
 
 # ── Effort constants ──────────────────────────────────────────────────────────
@@ -212,6 +218,8 @@ def _findings_to_items(domain: str, findings: list,
     """
     items: list[RoadmapItem] = []
     seen_actions: set[str] = set()
+    today = _today()
+    phase2_start = today + timedelta(days=PHASE_2_START_DAYS)
 
     def _add(item: RoadmapItem):
         key = (item.domain, item.action)
@@ -265,7 +273,7 @@ def _findings_to_items(domain: str, findings: list,
             effort=EFFORT_LOW,
             priority=1,
             depends_on=[],
-            target_date=_NOW + timedelta(days=30),
+            target_date=today + timedelta(days=30),
             guideline_refs=["NIST SP 800-131Ar3", "BSI TR-02102-1", "CCN-STIC-221"],
             current_state=f"Protocols in use: {', '.join(disallowed_tls) or 'deprecated versions'}",
             target_state="TLS 1.3 (primary) + TLS 1.2 (transitional)",
@@ -289,7 +297,7 @@ def _findings_to_items(domain: str, findings: list,
             effort=EFFORT_LOW,
             priority=1,
             depends_on=[],
-            target_date=_NOW + timedelta(days=14),
+            target_date=today + timedelta(days=14),
             guideline_refs=["NIST SP 800-131Ar3", "BSI TR-02102-1"],
             current_state=f"Broken ciphers accepted: {', '.join(broken_ciphers[:3]) or 'present'}",
             target_state="AEAD-only cipher suites (AES-256-GCM, ChaCha20-Poly1305)",
@@ -309,7 +317,7 @@ def _findings_to_items(domain: str, findings: list,
             effort=EFFORT_LOW,
             priority=2,
             depends_on=[],
-            target_date=_NOW + timedelta(days=7),
+            target_date=today + timedelta(days=7),
             guideline_refs=["NIST SP 800-131Ar3", "BSI TR-02102-1", "CCN-STIC-221"],
             current_state="Certificate signed with SHA-1 or MD5",
             target_state="Certificate signed with SHA-256 or SHA-384",
@@ -329,7 +337,7 @@ def _findings_to_items(domain: str, findings: list,
             effort=EFFORT_LOW,
             priority=1,
             depends_on=[],
-            target_date=_NOW,
+            target_date=today,
             guideline_refs=["all"],
             current_state=f"Certificate expired {abs(expiry)} days ago",
             target_state="Valid certificate with ≥ 30 days to expiry",
@@ -348,7 +356,7 @@ def _findings_to_items(domain: str, findings: list,
             effort=EFFORT_LOW,
             priority=2,
             depends_on=[],
-            target_date=_NOW + timedelta(days=14),
+            target_date=today + timedelta(days=14),
             guideline_refs=["NIST SP 800-131Ar3", "BSI TR-02102-1"],
             current_state="RSA key < 2048 bits",
             target_state="RSA ≥ 3072 bits or ECDSA P-256/P-384",
@@ -368,7 +376,7 @@ def _findings_to_items(domain: str, findings: list,
             effort=EFFORT_LOW,
             priority=2,
             depends_on=["certificate"],
-            target_date=_NOW + timedelta(days=14),
+            target_date=today + timedelta(days=14),
             guideline_refs=["NIST SP 800-131Ar3"],
             current_state="Broken or expired intermediate CA in chain",
             target_state="Complete chain with SHA-256+ intermediates",
@@ -391,7 +399,7 @@ def _findings_to_items(domain: str, findings: list,
             effort=EFFORT_LOW,
             priority=3,
             depends_on=["cipher"],
-            target_date=PHASE_2_DEADLINE - timedelta(days=180),
+            target_date=phase2_start,
             guideline_refs=["NIST SP 800-131Ar3", "BSI TR-02102-1"],
             current_state="TLS 1.3 not enabled",
             target_state="TLS 1.3 as primary protocol",
@@ -414,7 +422,7 @@ def _findings_to_items(domain: str, findings: list,
             effort=EFFORT_LOW,
             priority=4,
             depends_on=["tls_version"],
-            target_date=PHASE_2_DEADLINE - timedelta(days=150),
+            target_date=phase2_start + timedelta(days=30),
             guideline_refs=["BSI TR-02102-1", "NIST SP 800-131Ar3"],
             current_state="Static RSA key exchange accepted",
             target_state="ECDHE-only ephemeral key exchange",
@@ -435,7 +443,7 @@ def _findings_to_items(domain: str, findings: list,
             effort=EFFORT_LOW,
             priority=5,
             depends_on=[],
-            target_date=PHASE_2_DEADLINE - timedelta(days=120),
+            target_date=phase2_start + timedelta(days=60),
             guideline_refs=["BSI TR-02102-1", "NIST SP 800-131Ar3"],
             current_state="RSA-2048 (112-bit security)",
             target_state="RSA-3072 or ECDSA P-256/P-384",
@@ -457,7 +465,7 @@ def _findings_to_items(domain: str, findings: list,
             effort=EFFORT_LOW,
             priority=5,
             depends_on=["tls_version"],
-            target_date=PHASE_2_DEADLINE - timedelta(days=90),
+            target_date=phase2_start + timedelta(days=90),
             guideline_refs=["all"],
             current_state="HSTS header absent or insufficient",
             target_state="HSTS max-age=31536000; includeSubDomains; preload",
@@ -478,7 +486,7 @@ def _findings_to_items(domain: str, findings: list,
             effort=EFFORT_LOW,
             priority=6,
             depends_on=[],
-            target_date=PHASE_2_DEADLINE - timedelta(days=60),
+            target_date=phase2_start + timedelta(days=120),
             guideline_refs=["all"],
             current_state="No CAA DNS record",
             target_state="CAA record restricting issuance to approved CAs",
@@ -501,7 +509,7 @@ def _findings_to_items(domain: str, findings: list,
             effort=EFFORT_LOW,
             priority=4,
             depends_on=["certificate"],
-            target_date=PHASE_2_DEADLINE - timedelta(days=120),
+            target_date=phase2_start + timedelta(days=60),
             guideline_refs=["all"],
             current_state="Incomplete chain (intermediate missing)",
             target_state="Full leaf + intermediate chain served",
@@ -614,6 +622,14 @@ def _findings_to_items(domain: str, findings: list,
             current_state=f"TLS terminated by {cdn_name}; origin crypto opaque",
             target_state=f"{cdn_name} PQC enabled + origin TLS independently hardened",
         ))
+
+    # Phase 3 builds on Phase 2: never due before it, nor in the past.
+    # ISO dates compare correctly as strings.
+    earliest = max([i.target_date for i in items if i.phase == PHASE_2],
+                   default=str(today))
+    for i in items:
+        if i.phase == PHASE_3:
+            i.target_date = max(i.target_date, earliest)
 
     return items
 

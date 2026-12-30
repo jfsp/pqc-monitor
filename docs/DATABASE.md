@@ -148,13 +148,13 @@ ORDER BY a.score;
 **All assessment history for one domain (diagnosing "why this score"):**
 ```sql
 SELECT run_id, assessed_at, score, level, services_assessed
-FROM assessments WHERE domain = 'a-bancox2.bde.es' ORDER BY assessed_at;
+FROM assessments WHERE domain = 'bank.example' ORDER BY assessed_at;
 ```
 
 **Raw probe detail for a domain (did any port actually do TLS?):**
 ```sql
 SELECT domain, port, success, error, tls_version, cipher_suite
-FROM raw_scans WHERE domain = 'a-bancox2.bde.es' ORDER BY scanned_at DESC;
+FROM raw_scans WHERE domain = 'bank.example' ORDER BY scanned_at DESC;
 ```
 
 **Level distribution across the latest-per-domain set:**

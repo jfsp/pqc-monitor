@@ -28,6 +28,7 @@ except ImportError:  # stand-alone / relative execution
         _OPENSSL_TO_IANA = {}
 
 GUIDELINES_DIR = os.path.join(os.path.dirname(__file__), "..", "guidelines")
+DEFAULT_GUIDELINES = ["nist_800_131a", "bsi_tr02102", "ccn_stic_221", "anssi_pg_083"]
 
 # PQC readiness levels
 LEVEL_CRITICAL = "critical"   # 0-25
@@ -40,6 +41,10 @@ LEVEL_NA       = "na"         # no TLS service — not applicable
 # Score contribution of a PQC group that is offered but not selected for a
 # browser's ClientHello: lower than PQC in use (95), higher than none (30).
 SCORE_PQC_NOT_SELECTED = 60
+
+# Highest score without post-quantum key exchange: the top of "moderate".
+# Classical crypto alone, however strong, is not "ready".
+MAX_SCORE_WITHOUT_PQC = 75
 
 
 def score_to_level(score: int) -> str:
@@ -102,7 +107,7 @@ class CryptoAssessor:
     def __init__(self, guideline_ids: list = None, guidelines_dir: str = None):
         self.guidelines_dir = guidelines_dir or GUIDELINES_DIR
         self.guidelines = {}
-        active = guideline_ids or ["nist_800_131a", "bsi_tr02102", "ccn_stic_221"]
+        active = guideline_ids or DEFAULT_GUIDELINES
         for gid in active:
             self._load_guideline(gid)
 
@@ -331,8 +336,9 @@ class CryptoAssessor:
                 severity="medium", category="pqc",
                 message=msg,
                 guideline="all",
-                recommendation="Plan migration to ML-KEM (FIPS 203) for key exchange "
-                               "and ML-DSA (FIPS 204) for signatures"
+                recommendation="Enable hybrid ML-KEM key exchange (RFC 10024, FIPS 203) as "
+                               "soon as possible and plan ML-DSA (FIPS 204) certificates. "
+                               "Until then prefer P-384 to 256-bit curves (BSI, ANSSI)"
             ))
 
         # Certificate expiry warning
@@ -351,18 +357,20 @@ class CryptoAssessor:
                     guideline="all", recommendation="Renew certificate urgently"
                 ))
 
-        # Deduplicate
-        seen: set[str] = set()
-        deduped = []
+        # Deduplicate by message. The finding kept names every guideline that
+        # raised it, not only the first one loaded.
+        seen: dict[str, Finding] = {}
         for f in findings:
-            key = (f.message if isinstance(f, Finding) else f.get("message", ""))
-            if key not in seen:
-                seen.add(key)
-                deduped.append(f)
+            first = seen.setdefault(f.message, f)
+            if f.guideline not in first.guideline.split(", "):
+                first.guideline += f", {f.guideline}"
+        deduped = list(seen.values())
 
         assessment.findings = deduped
         assessment.score = int(sum(scores) / len(scores)) if scores else 0
         assessment.score = max(0, min(100, assessment.score))
+        if not assessment.has_pqc:
+            assessment.score = min(assessment.score, MAX_SCORE_WITHOUT_PQC)
         assessment.level = score_to_level(assessment.score)
 
         return assessment
@@ -478,7 +486,7 @@ class CryptoAssessor:
                         severity="critical", category="key_size",
                         message=f"RSA key too small: {key_size} bits (minimum {disallowed_below})",
                         guideline=gid,
-                        recommendation=f"Replace with RSA {recommended}+ or ECDSA P-256/P-384"
+                        recommendation=f"Replace with RSA {recommended}+ or ECDSA P-384"
                     ))
                 elif key_size < min_ok:
                     scores.append(20)
@@ -509,7 +517,17 @@ class CryptoAssessor:
                         severity="high", category="key_size",
                         message=f"ECDSA key too small: {key_size} bits",
                         guideline=gid,
-                        recommendation="Use P-256 (256-bit) or larger ECDSA curves"
+                        recommendation="Use ECDSA P-384 or a larger curve"
+                    ))
+                elif key_size < ecdsa_rule.get("recommended_bits", 0):
+                    recommended = ecdsa_rule["recommended_bits"]
+                    scores.append(60)
+                    findings.append(Finding(
+                        severity="medium", category="key_size",
+                        message=f"ECDSA key size {key_size} bits is below recommended {recommended}",
+                        guideline=gid,
+                        recommendation=f"Reissue with ECDSA P-{recommended} or RSA-3072 or larger, "
+                                       "until post-quantum certificates are available"
                     ))
                 else:
                     scores.append(85)

@@ -23,14 +23,16 @@ Phase 1 – Immediate / Emergency   (now → 6 months)
 Phase 2 – Classical Hardening     (6 → 18 months)
   Reach best-practice classical crypto posture required before PQC
   migration makes sense: TLS 1.3 only, ECDHE/AEAD-only ciphers,
-  RSA ≥ 3072 or ECDSA P-256+, SHA-256+ hashes, HSTS, CAA.
-  Deadline: BSI TR-02102-1 mandates RSA/DH ≥ 3000 bits for new
-  deployments from 2026.
+  RSA ≥ 3072 or ECDSA P-384+, SHA-256+ hashes, HSTS, CAA.
+  Basis: BSI TR-02102-1 and CCN-STIC-221 v3.0 set RSA/DH ≥ 3000
+  bits; BSI and ANSSI (2026-12-18) advise curves ≥ 384 bits.
 
-Phase 3 – PQC Transition           (18 → 48 months)
-  Deploy hybrid or pure PQC key exchange and signatures.
-  Deadline: NIST SP 800-131Ar3 anticipates full PQC transition
-  to be required by 2030.
+Phase 3 – PQC Transition           (12 → 48 months)
+  Deploy hybrid PQC key exchange first, then PQC signatures.
+  Basis: EU roadmap (high risk by the end of 2030, medium risk by 2035)
+  and NIST IR 8547 (classical public-key deprecated after 2030,
+  disallowed after 2035). ENS category ALTA systems may use
+  classical-only key exchange until 2027-12-31 (CCN-STIC-807 §6).
 
 Effort scale
 ────────────
@@ -70,18 +72,20 @@ PHASE_LABELS = {
 PHASE_DESCRIPTIONS = {
     PHASE_1: (
         "Fix current non-compliance. Anything here is already below the minimum "
-        "acceptable bar of NIST SP 800-131Ar3, BSI TR-02102-1, and CCN-STIC-221. "
+        "acceptable bar of NIST SP 800-131A, BSI TR-02102-1, CCN-STIC-221 and ANSSI-PG-083. "
         "These items carry regulatory and operational risk today."
     ),
     PHASE_2: (
         "Reach best-practice classical posture. Required foundation before PQC "
-        "migration can proceed. BSI TR-02102-1 mandates RSA/DH ≥ 3000 bits for "
-        "new deployments from 2026."
+        "migration can proceed. BSI TR-02102-1 and CCN-STIC-221 set RSA/DH ≥ 3000 "
+        "bits; BSI and ANSSI advise elliptic curves of at least 384 bits."
     ),
     PHASE_3: (
         "Deploy post-quantum cryptography. NIST FIPS 203 (ML-KEM), FIPS 204 "
         "(ML-DSA), and FIPS 205 (SLH-DSA) are the target algorithms. "
-        "Full transition expected to be required by 2030."
+        "The EU roadmap asks for high-risk systems by the end of 2030 and medium-risk "
+        "ones by 2035; NIST IR 8547 deprecates classical public-key cryptography after "
+        "2030 and disallows it after 2035."
     ),
 }
 
@@ -89,7 +93,8 @@ PHASE_DESCRIPTIONS = {
 # generated: a fixed Phase 2 deadline ended up in the past. Phase 3 has planned
 # dates, moved only when a domain's Phase 2 work ends later.
 PHASE_2_START_DAYS = 180                               # Phase 2 = 6 → 18 months
-PHASE_3_DEADLINE = date(2030, 1, 1)                    # NIST 2030 horizon
+PHASE_3_DEADLINE = date(2030, 12, 31)                  # EU roadmap: high-risk systems
+HYBRID_KEX_TARGET = date(2027, 12, 31)                 # CCN-STIC-807 §6 (ENS category ALTA)
 
 
 def _today() -> date:
@@ -127,7 +132,7 @@ class RoadmapItem:
     priority: int                # 1 (highest) – 10 (lowest)
     depends_on: list             # action categories that must complete first
     target_date: str             # ISO date string (estimated)
-    guideline_refs: list         # e.g. ["NIST SP 800-131Ar3", "BSI TR-02102-1"]
+    guideline_refs: list         # e.g. ["NIST SP 800-131A", "BSI TR-02102-1"]
     current_state: str           # what was found
     target_state: str            # what it should be after
 
@@ -274,7 +279,7 @@ def _findings_to_items(domain: str, findings: list,
             priority=1,
             depends_on=[],
             target_date=today + timedelta(days=30),
-            guideline_refs=["NIST SP 800-131Ar3", "BSI TR-02102-1", "CCN-STIC-221"],
+            guideline_refs=["NIST SP 800-131A", "BSI TR-02102-1", "CCN-STIC-221", "ANSSI SDE-NT-35"],
             current_state=f"Protocols in use: {', '.join(disallowed_tls) or 'deprecated versions'}",
             target_state="TLS 1.3 (primary) + TLS 1.2 (transitional)",
         ))
@@ -298,7 +303,7 @@ def _findings_to_items(domain: str, findings: list,
             priority=1,
             depends_on=[],
             target_date=today + timedelta(days=14),
-            guideline_refs=["NIST SP 800-131Ar3", "BSI TR-02102-1"],
+            guideline_refs=["NIST SP 800-131A", "BSI TR-02102-1"],
             current_state=f"Broken ciphers accepted: {', '.join(broken_ciphers[:3]) or 'present'}",
             target_state="AEAD-only cipher suites (AES-256-GCM, ChaCha20-Poly1305)",
         ))
@@ -318,7 +323,7 @@ def _findings_to_items(domain: str, findings: list,
             priority=2,
             depends_on=[],
             target_date=today + timedelta(days=7),
-            guideline_refs=["NIST SP 800-131Ar3", "BSI TR-02102-1", "CCN-STIC-221"],
+            guideline_refs=["NIST SP 800-131A", "BSI TR-02102-1", "CCN-STIC-221"],
             current_state="Certificate signed with SHA-1 or MD5",
             target_state="Certificate signed with SHA-256 or SHA-384",
         ))
@@ -350,16 +355,16 @@ def _findings_to_items(domain: str, findings: list,
             action="Replace under-strength RSA key (< 2048 bits)",
             detail=(
                 "Key size below the absolute minimum. Generate a new 3072-bit RSA key "
-                "(or better: ECDSA P-256) and reissue the certificate. RSA < 2048 is "
-                "disallowed by NIST and BSI. Requires coordination with your CA."
+                "(or ECDSA P-384) and reissue the certificate. RSA < 2048 is "
+                "disallowed by NIST, BSI, CCN and ANSSI. Requires coordination with your CA."
             ),
             effort=EFFORT_LOW,
             priority=2,
             depends_on=[],
             target_date=today + timedelta(days=14),
-            guideline_refs=["NIST SP 800-131Ar3", "BSI TR-02102-1"],
+            guideline_refs=["NIST SP 800-131A", "BSI TR-02102-1"],
             current_state="RSA key < 2048 bits",
-            target_state="RSA ≥ 3072 bits or ECDSA P-256/P-384",
+            target_state="RSA ≥ 3072 bits or ECDSA P-384",
         ))
 
     # Broken intermediate CA in chain
@@ -377,7 +382,7 @@ def _findings_to_items(domain: str, findings: list,
             priority=2,
             depends_on=["certificate"],
             target_date=today + timedelta(days=14),
-            guideline_refs=["NIST SP 800-131Ar3"],
+            guideline_refs=["NIST SP 800-131A"],
             current_state="Broken or expired intermediate CA in chain",
             target_state="Complete chain with SHA-256+ intermediates",
         ))
@@ -400,7 +405,7 @@ def _findings_to_items(domain: str, findings: list,
             priority=3,
             depends_on=["cipher"],
             target_date=phase2_start,
-            guideline_refs=["NIST SP 800-131Ar3", "BSI TR-02102-1"],
+            guideline_refs=["NIST SP 800-131A", "BSI TR-02102-1"],
             current_state="TLS 1.3 not enabled",
             target_state="TLS 1.3 as primary protocol",
         ))
@@ -423,30 +428,53 @@ def _findings_to_items(domain: str, findings: list,
             priority=4,
             depends_on=["tls_version"],
             target_date=phase2_start + timedelta(days=30),
-            guideline_refs=["BSI TR-02102-1", "NIST SP 800-131Ar3"],
+            guideline_refs=["BSI TR-02102-1", "NIST SP 800-131A"],
             current_state="Static RSA key exchange accepted",
             target_state="ECDHE-only ephemeral key exchange",
         ))
 
-    # Upgrade RSA key to 3072+
+    # Upgrade RSA key to 3072+ / ECDSA key to P-384+
+    key_findings = finding_cats.get("key_size", [])
+    ecdsa_weak = [f for f in key_findings if "ECDSA" in f.get("message", "")]
     if finding_sevs.get("key_size") in ("high", "medium") and \
-            "critical" not in finding_sevs.get("key_size", ""):
+            len(key_findings) > len(ecdsa_weak):
         _add(_item(
             domain, PHASE_2, "key_size",
             action="Upgrade RSA certificate key to ≥ 3072 bits",
             detail=(
                 "RSA-2048 provides only 112-bit security strength. BSI TR-02102-1 "
-                "mandates RSA ≥ 3000 bits for new deployments from 2026. "
-                "Consider migrating to ECDSA P-256 (128-bit security, smaller cert, "
-                "faster handshake) as an alternative. Requires certificate reissuance."
+                "recommends at least 3000 bits, and CCN-STIC-221 has not accepted less "
+                "since December 2025. ANSSI-PG-083 allows 2048 bits only until the end "
+                "of 2030. ECDSA P-384 is an alternative with a smaller certificate. "
+                "Requires certificate reissuance."
             ),
             effort=EFFORT_LOW,
             priority=5,
             depends_on=[],
             target_date=phase2_start + timedelta(days=60),
-            guideline_refs=["BSI TR-02102-1", "NIST SP 800-131Ar3"],
+            guideline_refs=["BSI TR-02102-1", "CCN-STIC-221", "ANSSI-PG-083"],
             current_state="RSA-2048 (112-bit security)",
-            target_state="RSA-3072 or ECDSA P-256/P-384",
+            target_state="RSA-3072 or ECDSA P-384",
+        ))
+
+    if ecdsa_weak:
+        _add(_item(
+            domain, PHASE_2, "key_size",
+            action="Reissue ECDSA certificate with P-384 or larger",
+            detail=(
+                "BSI and ANSSI (2026-12-18) advise replacing 256-bit elliptic curves "
+                "with curves of at least 384 bits as soon as possible, as an interim "
+                "measure until post-quantum certificates are available. RSA-3072 or "
+                "larger is an alternative. This must not delay hybrid key exchange. "
+                "Ask your CA which issuing hierarchy it will use."
+            ),
+            effort=EFFORT_LOW,
+            priority=5,
+            depends_on=[],
+            target_date=phase2_start + timedelta(days=60),
+            guideline_refs=["BSI update 2026-12-18", "ANSSI notice 2026-12-18"],
+            current_state="ECDSA key below 384 bits",
+            target_state="ECDSA P-384 or RSA-3072 or larger",
         ))
 
     # Add HSTS
@@ -522,9 +550,9 @@ def _findings_to_items(domain: str, findings: list,
         domain, PHASE_3, "pqc",
         action="Upgrade TLS library / server software to PQC-capable version",
         detail=(
-            "PQC hybrid key exchange (X25519MLKEM768, per IETF draft-kwiatkowski-"
-            "tls-ecdhe-mlkem) requires OpenSSL 3.5+ (announced for 2025), "
-            "BoringSSL (already supports), or liboqs integration. "
+            "PQC hybrid key exchange (RFC 10024: X25519MLKEM768, SecP256r1MLKEM768, "
+            "SecP384r1MLKEM1024) requires OpenSSL 3.5+, BoringSSL, or another library "
+            "with ML-KEM support. "
             "Audit the TLS library version used by your web server, load balancer, "
             "and application runtimes. Plan upgrade schedule."
         ),
@@ -532,7 +560,7 @@ def _findings_to_items(domain: str, findings: list,
         priority=7,
         depends_on=["tls_version", "cipher"],
         target_date=date(2027, 6, 30),
-        guideline_refs=["NIST SP 800-131Ar3", "NIST FIPS 203"],
+        guideline_refs=["NIST IR 8547", "NIST FIPS 203", "RFC 10024"],
         current_state="TLS library without PQC support",
         target_state="OpenSSL 3.5+ or BoringSSL with ML-KEM support",
     ))
@@ -546,16 +574,21 @@ def _findings_to_items(domain: str, findings: list,
                 "Configure TLS 1.3 to offer X25519MLKEM768 hybrid key exchange "
                 "(classical X25519 + ML-KEM-768). This provides quantum resistance "
                 "for key agreement without breaking classical clients. "
-                "Browser support: Chromium since M124, Firefox in progress. "
+                "BSI, CCN and ANSSI recommend ML-KEM only in hybrid form. For more margin offer "
+                "SecP384r1MLKEM1024 as well: ANSSI accepts the ML-KEM-768 groups only "
+                "transitionally. ENS category ALTA systems may use classical-only key "
+                "exchange until 2027-12-31 (CCN-STIC-807). "
+                "Current Chromium and Firefox versions support X25519MLKEM768. "
                 "Server: nginx 1.27+/OpenSSL 3.5, or Apache with mod_ssl + OpenSSL 3.5. "
                 "CDN support: Cloudflare already enables this automatically."
             ),
             effort=EFFORT_MEDIUM,
             priority=8,
             depends_on=["tls_version", "cipher", "infrastructure"],
-            target_date=date(2028, 6, 30),
-            guideline_refs=["NIST FIPS 203 (ML-KEM)", "NIST SP 800-131Ar3"],
-            current_state="Classical X25519 key exchange only",
+            target_date=HYBRID_KEX_TARGET,
+            guideline_refs=["NIST FIPS 203 (ML-KEM)", "RFC 10024", "CCN-STIC-221",
+                            "BSI TR-02102-1", "ANSSI-PG-083"],
+            current_state="Classical key exchange only",
             target_state="X25519MLKEM768 hybrid key exchange enabled",
         ))
 
@@ -575,7 +608,7 @@ def _findings_to_items(domain: str, findings: list,
         priority=9,
         depends_on=["pqc"],
         target_date=date(2029, 1, 1),
-        guideline_refs=["NIST FIPS 204 (ML-DSA)", "NIST SP 800-131Ar3"],
+        guideline_refs=["NIST FIPS 204 (ML-DSA)", "NIST IR 8547"],
         current_state="Classical RSA/ECDSA certificate",
         target_state="ML-DSA or hybrid (classical + ML-DSA) certificate",
     ))
@@ -597,7 +630,7 @@ def _findings_to_items(domain: str, findings: list,
         priority=10,
         depends_on=["pqc"],
         target_date=date(2028, 12, 31),
-        guideline_refs=["NIST SP 800-131Ar3", "NIST SP 800-232 (ipd)"],
+        guideline_refs=["NIST IR 8547", "EU PQC roadmap"],
         current_state="Application crypto not assessed",
         target_state="All application crypto inventoried and PQC migration planned",
     ))
@@ -617,8 +650,8 @@ def _findings_to_items(domain: str, findings: list,
             effort=EFFORT_MEDIUM,
             priority=8,
             depends_on=[],
-            target_date=date(2028, 6, 30),
-            guideline_refs=["NIST SP 800-131Ar3"],
+            target_date=HYBRID_KEX_TARGET,
+            guideline_refs=["NIST IR 8547"],
             current_state=f"TLS terminated by {cdn_name}; origin crypto opaque",
             target_state=f"{cdn_name} PQC enabled + origin TLS independently hardened",
         ))

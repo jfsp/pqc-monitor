@@ -8,6 +8,43 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+National guidelines updated to December 2026, and France added. Scores change once
+domains are reassessed: read *Upgrade notes*.
+
+### Added
+- **ANSSI-PG-083 v3.00** as a fourth guideline (`guidelines/anssi_pg_083.json`), with
+  the TLS versions and suites of the ANSSI TLS guide (SDE-NT-35 v1.2) and the notice of
+  2026-12-18. Active by default.
+- **ECDSA P-256 certificates**: medium finding for BSI and ANSSI, which since
+  2026-12-18 advise curves of at least 384 bits as an interim measure. The roadmap has
+  a matching step, "Reissue ECDSA certificate with P-384 or larger".
+
+### Changed
+- **NIST**: based on IR 8547 (final, October 2026). All classical public-key
+  algorithms, at any key size, are deprecated after 2030 and disallowed after 2035.
+- **CCN-STIC-221 v3.0** (November 2026) replaces the 2023 edition. RSA below 3000 bits
+  is a high finding (not accepted since December 2025). TLS 1.2 suites are legacy;
+  CBC suites are not in the authorised list.
+- **BSI TR-02102-1**: the 3000-bit RSA minimum is now applied (high finding for
+  RSA-2048). The file said "mandatory from 2026", but nothing read that field.
+- **"Ready" needs post-quantum key exchange.** Without it the score is capped at 75, the
+  top of Moderate. A server with strong classical crypto only could reach 78.
+- A finding raised by several guidelines names all of them, not only the first.
+- **Roadmap**: hybrid key exchange (and the CDN step) is due by 2027-12-31 instead of
+  2028-06-30. That is the date until which CCN-STIC-807 allows classical-only key
+  exchange in ENS category ALTA systems. References and advice updated; no step
+  recommends ECDSA P-256 any more.
+
+### Fixed
+- The Group Report counted an average score of exactly 75 as Ready; it is Moderate.
+
+### Upgrade notes
+- **Add `anssi_pg_083` to `guidelines.active` in `config.yaml`.** A list there replaces
+  the default, so ANSSI stays off without it.
+- Run `scripts/reassess_all.py` (score-only, no network) to apply the new rules. Trends
+  show a step on that date: it is a change of rules, not of the servers.
+- Saved roadmaps keep the old dates until they are regenerated with *Save to database*.
+
 ---
 
 ## [1.13.0] — 2026-12-30

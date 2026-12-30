@@ -113,6 +113,7 @@ guidelines:
     - nist_800_131a
     - bsi_tr02102
     - ccn_stic_221
+    - anssi_pg_083
 
 logging:
   level: INFO

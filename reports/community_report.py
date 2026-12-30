@@ -30,7 +30,7 @@ def _level_badge(score: Optional[float]) -> str:
         return "Critical"
     if score < 55:
         return "Weak"
-    if score < 75:
+    if score <= 75:
         return "Moderate"
     return "Ready"
 
@@ -39,7 +39,7 @@ def _executive_summary(group_name: str, group_type: str,
                         rows: list[dict], totals: dict) -> str:
     """Generate a one-paragraph executive summary from aggregate stats."""
     n_orgs  = len(rows)
-    n_ready = sum(1 for r in rows if (r.get("avg_score") or 0) >= 75)
+    n_ready = sum(1 for r in rows if (r.get("avg_score") or 0) > 75)
     n_crit  = sum(1 for r in rows if 0 < (r.get("avg_score") or 100) < 30)
     pqc     = totals.get("pqc_count", 0)
     domains = totals.get("domain_count", 0)
@@ -55,7 +55,7 @@ def _executive_summary(group_name: str, group_type: str,
     lines.append(
         f"The aggregate average PQC-Monitor score is {avg_str}. "
         f"{n_ready} of {n_orgs} organisations have reached PQC-ready status "
-        f"(score ≥ 75), while {n_crit} present critical cryptographic risk "
+        f"(score above 75), while {n_crit} present critical cryptographic risk "
         f"(score < 30)."
     )
     if pqc:

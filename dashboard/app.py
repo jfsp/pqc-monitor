@@ -504,7 +504,7 @@ footer {
             <button class="btn btn-outline" onclick="startReassess()">Re-Assess</button>
           </div>
           <div style="font-size:0.8rem;color:var(--muted);margin-top:0.5rem">
-            Guidelines: <span style="color:var(--text)">NIST SP 800-131Ar3, BSI TR-02102-1, CCN-STIC-221</span>
+            Guidelines: <span style="color:var(--text)">NIST IR 8547 / SP 800-131A, BSI TR-02102-1, CCN-STIC-221, ANSSI-PG-083</span>
           </div>
           <div id="reassess-alert" class="alert" style="margin-top:1rem"></div>
         </div>
@@ -857,19 +857,19 @@ footer {
               <td><span class="score-badge score-critical">P1</span></td>
               <td style="font-size:.78rem;color:var(--muted)">Now → 6 months</td>
               <td style="font-size:.82rem">Disable broken crypto: TLS ≤1.1, RC4, DES, NULL, SHA-1 certs, RSA&lt;2048</td>
-              <td style="font-size:.75rem;color:var(--muted)">Already non-compliant with NIST/BSI/CCN today</td>
+              <td style="font-size:.75rem;color:var(--muted)">Already non-compliant with NIST/BSI/CCN/ANSSI today</td>
             </tr>
             <tr>
               <td><span class="score-badge score-weak">P2</span></td>
               <td style="font-size:.78rem;color:var(--muted)">6 → 18 months</td>
-              <td style="font-size:.82rem">Enable TLS 1.3, ECDHE-only, RSA ≥ 3072, HSTS, CAA records</td>
-              <td style="font-size:.75rem;color:var(--muted)">BSI TR-02102-1: RSA ≥ 3000 bits from 2026</td>
+              <td style="font-size:.82rem">Enable TLS 1.3, ECDHE-only, RSA ≥ 3072 or ECDSA ≥ P-384, HSTS, CAA records</td>
+              <td style="font-size:.75rem;color:var(--muted)">BSI, CCN: RSA ≥ 3000 bits. BSI, ANSSI (Dec 2026): curves ≥ 384 bits</td>
             </tr>
             <tr>
               <td><span class="score-badge score-moderate">P3</span></td>
-              <td style="font-size:.78rem;color:var(--muted)">18 → 48 months</td>
+              <td style="font-size:.78rem;color:var(--muted)">12 → 48 months</td>
               <td style="font-size:.82rem">Deploy ML-KEM hybrid key exchange, plan ML-DSA cert migration, audit app-level crypto</td>
-              <td style="font-size:.75rem;color:var(--muted)">NIST SP 800-131Ar3: PQC transition required by 2030</td>
+              <td style="font-size:.75rem;color:var(--muted)">EU roadmap: high risk by end 2030, medium by 2035. NIST IR 8547: classical deprecated after 2030, disallowed after 2035. ENS category ALTA: classical-only until end 2027</td>
             </tr>
           </tbody>
         </table>
@@ -993,9 +993,10 @@ footer {
         <table class="domain-table">
           <thead><tr><th>ID</th><th>Name</th><th>Version</th><th>Published</th><th>Source</th></tr></thead>
           <tbody>
-            <tr><td><code>nist_800_131a</code></td><td>NIST SP 800-131Ar3</td><td>r3-ipd-2024</td><td>2024-10</td><td><a href="https://doi.org/10.6028/NIST.SP.800-131Ar3.ipd" target="_blank" style="color:var(--accent)">↗ NIST</a></td></tr>
+            <tr><td><code>nist_800_131a</code></td><td>NIST IR 8547 / SP 800-131A</td><td>IR 8547 final; SP 800-131A r3 draft</td><td>2026-10</td><td><a href="https://doi.org/10.6028/NIST.IR.8547" target="_blank" style="color:var(--accent)">↗ NIST</a></td></tr>
             <tr><td><code>bsi_tr02102</code></td><td>BSI TR-02102-1</td><td>2026-01</td><td>2026-01</td><td><a href="https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf" target="_blank" style="color:var(--accent)">↗ BSI</a></td></tr>
-            <tr><td><code>ccn_stic_221</code></td><td>CCN-STIC-221</td><td>2023</td><td>2023</td><td><a href="https://www.ccn-cert.cni.es" target="_blank" style="color:var(--accent)">↗ CCN</a></td></tr>
+            <tr><td><code>ccn_stic_221</code></td><td>CCN-STIC-221</td><td>3.0</td><td>2026-11</td><td><a href="https://www.ccn-cert.cni.es" target="_blank" style="color:var(--accent)">↗ CCN</a></td></tr>
+            <tr><td><code>anssi_pg_083</code></td><td>ANSSI-PG-083</td><td>3.00</td><td>2026-03</td><td><a href="https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-mecanismes-crypto-3.00.pdf" target="_blank" style="color:var(--accent)">↗ ANSSI</a></td></tr>
           </tbody>
         </table>
         <div style="margin-top:1rem;color:var(--muted);font-size:0.8rem">
@@ -1012,8 +1013,8 @@ footer {
           <tbody>
             <tr><td><span class="score-badge score-critical">0–25</span></td><td><span class="level-dot dot-critical"></span>Critical</td><td style="color:var(--muted)">Broken/deprecated algorithms in use (MD5, RC4, DES, RSA-1024, SHA-1 signing)</td></tr>
             <tr><td><span class="score-badge score-weak">26–50</span></td><td><span class="level-dot dot-weak"></span>Weak</td><td style="color:var(--muted)">Acceptable today but not PQC-ready (RSA-2048, TLS 1.2 only, no forward secrecy)</td></tr>
-            <tr><td><span class="score-badge score-moderate">51–75</span></td><td><span class="level-dot dot-moderate"></span>Moderate</td><td style="color:var(--muted)">Good classical crypto with TLS 1.3 and ECDHE, but no PQC elements yet</td></tr>
-            <tr><td><span class="score-badge score-ready">76–100</span></td><td><span class="level-dot dot-ready"></span>Ready</td><td style="color:var(--muted)">PQC algorithms present (ML-KEM, ML-DSA) or fully prepared for transition</td></tr>
+            <tr><td><span class="score-badge score-moderate">51–75</span></td><td><span class="level-dot dot-moderate"></span>Moderate</td><td style="color:var(--muted)">Good classical crypto with TLS 1.3 and ECDHE. The highest level without PQC key exchange</td></tr>
+            <tr><td><span class="score-badge score-ready">76–100</span></td><td><span class="level-dot dot-ready"></span>Ready</td><td style="color:var(--muted)">PQC key exchange offered (ML-KEM) and good classical crypto</td></tr>
           </tbody>
         </table>
       </div>
@@ -2969,7 +2970,7 @@ function grLevel(score) {
   if (score == null) return 'N/A';
   if (score < 30)   return 'Critical';
   if (score < 55)   return 'Weak';
-  if (score < 75)   return 'Moderate';
+  if (score <= 75)  return 'Moderate';
   return 'Ready';
 }
 

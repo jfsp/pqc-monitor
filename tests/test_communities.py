@@ -309,6 +309,22 @@ class TestCommunityReport(unittest.TestCase):
 # DB aggregate helper
 # ══════════════════════════════════════════════════════════════════════════════
 
+class TestReadyThreshold(unittest.TestCase):
+    """75 is the top of moderate, as in crypto_assessor.score_to_level()."""
+
+    def test_75_is_moderate(self):
+        from reports.community_report import _level_badge
+        self.assertEqual(_level_badge(75), "Moderate")
+        self.assertEqual(_level_badge(75.1), "Ready")
+
+    def test_capped_organisation_is_not_counted_as_ready(self):
+        from reports.community_report import _executive_summary
+        text = _executive_summary("Test", "Community",
+                                  [{"avg_score": 75.0}, {"avg_score": 88.0}],
+                                  {"domain_count": 2, "avg_score": 81.5})
+        self.assertIn("1 of 2 organisations have reached PQC-ready", text)
+
+
 class TestCommunityAggregate(unittest.TestCase):
 
     def setUp(self):

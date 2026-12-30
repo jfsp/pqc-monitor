@@ -1,11 +1,11 @@
 {
   "id": "nist_800_131a",
-  "name": "NIST SP 800-131Ar3",
-  "version": "r3-ipd-2024",
-  "published": "2024-10-21",
-  "source": "https://doi.org/10.6028/NIST.SP.800-131Ar3.ipd",
-  "description": "NIST guidance for transitioning cryptographic algorithms and key lengths",
-  "notes": "Includes PQC transition roadmap. SHA-1/SHA-224 deprecated by 2030. DSA disallowed for signing.",
+  "name": "NIST IR 8547 / SP 800-131A",
+  "version": "IR 8547 final (2026-10); SP 800-131A r3 ipd (2024-10)",
+  "published": "2026-10",
+  "source": "https://doi.org/10.6028/NIST.IR.8547",
+  "description": "NIST transition to post-quantum standards (IR 8547) and to stronger algorithms and key lengths (SP 800-131A)",
+  "notes": "IR 8547 (final): every quantum-vulnerable signature and key-establishment scheme (RSA, ECDSA, EdDSA, DH, ECDH), at any key size, is deprecated after 2030 and disallowed after 2035. NIST announced on 2026-12-03 a revised, more aggressive timeline, not yet published. SP 800-131A Rev. 2 (2019) is the final edition in force; Rev. 3 is still a draft (SHA-1 and 224-bit hashes retired by the end of 2030, DSA disallowed for signing).",
 
   "tls_versions": {
     "TLSv1.3": {"status": "recommended", "score": 100},
@@ -63,14 +63,14 @@
       "recommended": 3072,
       "deprecated_below": 2048,
       "disallowed_below": 1024,
-      "notes": "Transition to 3072+ before 2030; RSA will be superseded by PQC"
+      "notes": "All RSA key sizes deprecated after 2030 and disallowed after 2035 (IR 8547 Tables 2 and 4)"
     },
     "DSA": {
       "status": "disallowed_for_signing",
       "notes": "DSA disallowed for digital signature generation per r3"
     },
     "ECDSA": {
-      "minimum_curve_bits": 224,
+      "minimum_bits": 224,
       "recommended_curves": ["P-256","P-384","P-521","brainpoolP256r1","brainpoolP384r1"],
       "deprecated_curves": ["secp192r1","secp160r1"]
     },
@@ -95,7 +95,7 @@
   },
 
   "pqc_algorithms": {
-    "ML-KEM":    {"status": "recommended", "type": "kem", "standard": "FIPS 203"},
+    "ML-KEM":    {"status": "recommended", "type": "kem", "standard": "FIPS 203", "notes": "ML-KEM-768 is the default parameter set (IR 8547 §4.1.2)"},
     "ML-DSA":    {"status": "recommended", "type": "signature", "standard": "FIPS 204"},
     "SLH-DSA":   {"status": "recommended", "type": "signature", "standard": "FIPS 205"},
     "CRYSTALS-Kyber": {"status": "deprecated_name", "notes": "Now ML-KEM / FIPS 203"},

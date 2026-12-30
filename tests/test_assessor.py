@@ -16,7 +16,8 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from scanner.crypto_assessor import CryptoAssessor, Finding, score_to_level
+from scanner.crypto_assessor import (CryptoAssessor, DEFAULT_GUIDELINES, Finding,
+                                     MAX_SCORE_WITHOUT_PQC, score_to_level)
 
 GUIDELINES_DIR = os.path.join(os.path.dirname(__file__), "..", "guidelines")
 
@@ -248,6 +249,95 @@ class TestCryptoAssessor(unittest.TestCase):
             self.assertIn("hash_functions", g, f"{gid} missing hash_functions")
 
 
+class TestNationalRules(unittest.TestCase):
+    """Rules of the December 2026 update (NIST IR 8547, CCN-STIC-221 v3.0,
+    ANSSI-PG-083, BSI update of 2026-12-18)."""
+
+    def setUp(self):
+        self.assessor = CryptoAssessor(guidelines_dir=GUIDELINES_DIR)
+
+    def _key_findings(self, **kw):
+        a = self.assessor.assess_domain("a.example", [_make_scan(**kw)])
+        return {f.severity: set(f.guideline.split(", "))
+                for f in a.findings if f.category == "key_size"}
+
+    def _score(self, guideline, **kw):
+        kw.setdefault("has_pqc_kem", True)          # not capped
+        return CryptoAssessor([guideline], GUIDELINES_DIR).assess_domain(
+            "a.example", [_make_scan(**kw)]).score
+
+    def test_default_guidelines(self):
+        self.assertEqual(list(self.assessor.guidelines), DEFAULT_GUIDELINES)
+        self.assertIn("anssi_pg_083", DEFAULT_GUIDELINES)
+
+    def test_rsa_2048(self):
+        # BSI, CCN: below the minimum. NIST, ANSSI: allowed until 2030.
+        self.assertEqual(self._key_findings(key_size=2048), {
+            "high":   {"bsi_tr02102", "ccn_stic_221"},
+            "medium": {"nist_800_131a", "anssi_pg_083"}})
+
+    def test_rsa_3072_has_no_finding(self):
+        self.assertEqual(self._key_findings(key_size=3072), {})
+
+    def test_ecdsa_p256_medium_for_bsi_and_anssi_only(self):
+        self.assertEqual(self._key_findings(key_type="ECDSA", key_size=256),
+                         {"medium": {"bsi_tr02102", "anssi_pg_083"}})
+
+    def test_ecdsa_p384_has_no_finding(self):
+        self.assertEqual(self._key_findings(key_type="ECDSA", key_size=384), {})
+
+    def test_ecdsa_p256_scores_lower_where_advised_against(self):
+        for gid, lower in (("bsi_tr02102", True), ("anssi_pg_083", True),
+                           ("ccn_stic_221", False), ("nist_800_131a", False)):
+            with self.subTest(guideline=gid):
+                p256 = self._score(gid, key_type="ECDSA", key_size=256)
+                p384 = self._score(gid, key_type="ECDSA", key_size=384)
+                self.assertEqual(p256 < p384, lower)
+
+    def test_same_finding_names_every_guideline(self):
+        a = self.assessor.assess_domain("a.example", [_make_scan(tls_version="TLSv1.0")])
+        tls = [f for f in a.findings if f.category == "tls_version"]
+        self.assertEqual(len(tls), 1)
+        self.assertEqual(tls[0].guideline.split(", "), DEFAULT_GUIDELINES)
+
+    def test_repeated_finding_does_not_repeat_the_guideline(self):
+        a = self.assessor.assess_domain(
+            "a.example", [_make_scan(key_size=2048), _make_scan(key_size=2048, port=8443)])
+        for f in a.findings:
+            names = f.guideline.split(", ")
+            self.assertEqual(len(names), len(set(names)), f.message)
+
+
+class TestReadyNeedsPQC(unittest.TestCase):
+    """Without post-quantum key exchange the best level is moderate."""
+
+    def setUp(self):
+        self.assessor = CryptoAssessor(guidelines_dir=GUIDELINES_DIR)
+
+    def _assess(self, pqc, **kw):
+        return self.assessor.assess_domain(
+            "a.example", [_make_scan(key_type="ECDSA", key_size=384, **kw)],
+            chain_analysis={"chain_complete": True, "has_hsts": True,
+                            "has_caa_record": True, "port": 443, "certs": []},
+            cipher_enum={"tls13_supported": True},
+            group_enum={"success": True, "has_pqc_kem": pqc, "hybrid_only": pqc,
+                        "offered_groups": ["secp384r1"] + ["X25519MLKEM768"] * pqc,
+                        "pqc_groups": ["X25519MLKEM768"] * pqc})
+
+    def test_strong_classical_is_capped_at_moderate(self):
+        a = self._assess(pqc=False)
+        self.assertEqual((a.score, a.level), (MAX_SCORE_WITHOUT_PQC, "moderate"))
+
+    def test_pqc_is_not_capped(self):
+        a = self._assess(pqc=True)
+        self.assertGreater(a.score, MAX_SCORE_WITHOUT_PQC)
+        self.assertEqual(a.level, "ready")
+
+    def test_cap_does_not_raise_a_low_score(self):
+        a = self._assess(pqc=False, tls_version="TLSv1.0")
+        self.assertLess(a.score, MAX_SCORE_WITHOUT_PQC)
+
+
 class TestDatabaseLayer(unittest.TestCase):
 
     def setUp(self):
@@ -341,9 +431,32 @@ class TestGuidelineJSON(unittest.TestCase):
         self.assertIn("SHA-256", g["hash_functions"])
 
     def test_all_guidelines_have_pqc_section(self):
-        for name in ["nist_800_131a", "bsi_tr02102", "ccn_stic_221"]:
+        for name in DEFAULT_GUIDELINES:
             g = self._load(name)
             self.assertIn("pqc_algorithms", g, f"{name} missing pqc_algorithms section")
+
+    def test_every_file_is_a_default_guideline(self):
+        files = {f[:-5] for f in os.listdir(GUIDELINES_DIR) if f.endswith(".json")}
+        self.assertEqual(files, set(DEFAULT_GUIDELINES))
+        for name in files:
+            self.assertEqual(self._load(name)["id"], name)
+
+    def test_example_config_activates_every_guideline(self):
+        import yaml
+        path = os.path.join(GUIDELINES_DIR, "..", "config", "config.yaml.example")
+        with open(path) as f:
+            self.assertEqual(yaml.safe_load(f)["guidelines"]["active"], DEFAULT_GUIDELINES)
+
+    def test_a_suite_is_in_one_list_only(self):
+        for name in DEFAULT_GUIDELINES:
+            suites = [s for v in self._load(name)["cipher_suites"].values() for s in v]
+            self.assertEqual(len(suites), len(set(suites)), name)
+
+    def test_ccn_v3_classical_tls12_suites_are_legacy(self):
+        c = self._load("ccn_stic_221")["cipher_suites"]
+        self.assertEqual({s.split("_WITH_")[0] for s in c["recommended"] if "_WITH_" in s},
+                         set())
+        self.assertIn("TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384", c["acceptable"])
 
 
 if __name__ == "__main__":

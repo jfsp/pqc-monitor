@@ -151,8 +151,7 @@ from scanner.crypto_assessor import CryptoAssessor      # noqa: E402
 from scanner.reassess import reassess_domain            # noqa: E402
 
 db = Database(db_path)
-guideline_ids = cfg.get("guidelines",
-                        ["nist_800_131a", "bsi_tr02102", "ccn_stic_221"])
+guideline_ids = cfg.get("guidelines")     # None: DEFAULT_GUIDELINES
 guidelines_dir = cfg.get("guidelines_dir", os.path.join(ROOT, "guidelines"))
 
 

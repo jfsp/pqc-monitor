@@ -32,27 +32,34 @@ exploit, brute-force or stress anything; it negotiates TLS, enumerates offered c
 key-exchange groups, inspects certificates and chains, and queries public sources (Certificate
 Transparency logs, Qualys SSL Labs).
 
-Assessment rules come from three published guideline sets, shipped as JSON and versioned with the
+Assessment rules come from four published guideline sets, shipped as JSON and versioned with the
 tool:
 
 | Guideline ID | Standard | Version in tool |
 |---|---|---|
-| `nist_800_131a` | NIST SP 800-131A Rev. 3 | r3-ipd-2024 |
+| `nist_800_131a` | NIST IR 8547 / SP 800-131A | IR 8547 final (2026-10); SP 800-131A r3 draft |
 | `bsi_tr02102` | BSI TR-02102-1 | 2026-01 |
-| `ccn_stic_221` | CCN-STIC-221 | 2023 |
+| `ccn_stic_221` | CCN-STIC-221 | 3.0 (2026-11) |
+| `anssi_pg_083` | ANSSI-PG-083 | 3.00 (2026-03) |
+
+A finding names every guideline that raises it. RSA-2048, for example, is **high** for BSI and
+CCN (below their 3000-bit minimum) and **medium** for NIST and ANSSI (usable until 2030).
+ECDSA P-256 is **medium** for BSI and ANSSI, which since 2026-12-18 advise curves of at least
+384 bits as an interim measure.
 
 ### 2.2 The PQC readiness score
 
 Each assessment produces an integer score 0–100 and a level. The score is the mean of the
 individual sub-scores produced by TLS version analysis, cipher analysis, certificate analysis,
 chain analysis, cipher-enumeration analysis and the PQC key-exchange check, clamped to 0–100.
+Without post-quantum key exchange the score is capped at 75, so the best level is Moderate.
 
 | Score | Level | Meaning |
 |---|---|---|
 | 0–25 | **Critical** | Broken or deprecated algorithms in use (MD5, RC4, DES, RSA-1024, SHA-1 signing) |
 | 26–50 | **Weak** | Acceptable today but not PQC-ready (RSA-2048, TLS 1.2 only, no forward secrecy) |
-| 51–75 | **Moderate** | Good classical crypto with TLS 1.3 and ECDHE, but no PQC elements |
-| 76–100 | **Ready** | PQC algorithms present (ML-KEM, ML-DSA) or fully prepared for transition |
+| 51–75 | **Moderate** | Good classical crypto with TLS 1.3 and ECDHE. The highest level without PQC key exchange |
+| 76–100 | **Ready** | PQC key exchange offered (ML-KEM) and good classical crypto |
 | — | **N/A** | No reachable TLS service on the host. Excluded from average-score maths. |
 
 Two things worth internalising as an analyst:
@@ -398,9 +405,9 @@ CDN note, then each action with:
 
 | Phase | Horizon | Focus | Regulatory anchor |
 |---|---|---|---|
-| P1 | Now → 6 months | Disable broken crypto: TLS ≤1.1, RC4, DES, NULL, SHA-1 certs, RSA<2048 | Already non-compliant with NIST/BSI/CCN today |
-| P2 | 6 → 18 months | Enable TLS 1.3, ECDHE-only, RSA ≥ 3072, HSTS, CAA records | BSI TR-02102-1: RSA ≥ 3000 bits from 2026 |
-| P3 | 18 → 48 months | Deploy ML-KEM hybrid key exchange, plan ML-DSA cert migration, audit app-level crypto | NIST SP 800-131Ar3: PQC transition required by 2030 |
+| P1 | Now → 6 months | Disable broken crypto: TLS ≤1.1, RC4, DES, NULL, SHA-1 certs, RSA<2048 | Already non-compliant with NIST/BSI/CCN/ANSSI today |
+| P2 | 6 → 18 months | Enable TLS 1.3, ECDHE-only, RSA ≥ 3072 or ECDSA ≥ P-384, HSTS, CAA records | BSI, CCN: RSA ≥ 3000 bits. BSI, ANSSI (Dec 2026): curves ≥ 384 bits |
+| P3 | 12 → 48 months | Deploy ML-KEM hybrid key exchange, plan ML-DSA cert migration, audit app-level crypto | EU roadmap: high risk by end 2030, medium by 2035. NIST IR 8547: classical deprecated after 2030, disallowed after 2035. ENS category ALTA: classical-only until end 2027 |
 
 > **SCREENSHOT PLACEHOLDER — `15-roadmap-overview.png`**
 > Roadmap view: KPI cards, both charts and the Domain Migration Plans table.
@@ -414,7 +421,7 @@ CDN note, then each action with:
 
 Reference information only — nothing here is editable by an analyst.
 
-- **Guidelines in Use** — the three guideline sets, their versions, publication dates and source
+- **Guidelines in Use** — the four guideline sets, their versions, publication dates and source
   links. Check this before quoting a finding in a report, so you cite the version actually applied.
 - **PQC Readiness Score Guide** — the score/level table reproduced in §2.2.
 - **About PQC-Monitor** — version, GPL-3.0 licence, AI-assisted development notice, and the
@@ -544,7 +551,7 @@ Every search is recorded in the audit log (`algo.search`). Names, OIDs and cover
 
 1. Roadmap → click the domain to open its Migration Action Plan.
 2. Take the Phase 1/2/3 effort ranges and the projected score after each phase.
-3. Pull the guideline references from the individual actions — they map directly to NIST/BSI/CCN
+3. Pull the guideline references from the individual actions — they map directly to NIST/BSI/CCN/ANSSI
    requirements.
 4. Add the Trends per-domain history as before/after evidence once work completes.
 

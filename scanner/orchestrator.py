@@ -164,8 +164,7 @@ class ScanOrchestrator:
         self.ssllabs_enabled = cfg.get("ssllabs_enabled", True)
         self.ssllabs = SSLLabsClient(cfg.get("ssllabs_email", ""))
 
-        guideline_ids  = cfg.get("guidelines",
-                                  ["nist_800_131a", "bsi_tr02102", "ccn_stic_221"])
+        guideline_ids  = cfg.get("guidelines")     # None: DEFAULT_GUIDELINES
         guidelines_dir = cfg.get("guidelines_dir",
                                   os.path.join(os.path.dirname(__file__), "..", "guidelines"))
         self.assessor = CryptoAssessor(guideline_ids, guidelines_dir)

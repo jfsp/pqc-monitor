@@ -5,11 +5,11 @@
   "published": "2026-01",
   "source": "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf",
   "description": "BSI Technical Guideline - Cryptographic Mechanisms: Recommendations and Key Lengths",
-  "notes": "German Federal Office for Information Security recommendations. RSA/DH minimum 3000 bits from 2026.",
+  "notes": "RSA/DH at least 3000 bits. Classical key agreement on its own only until the end of 2031 (end of 2030 for very high protection needs); classical signatures until the end of 2035. BSI update of 2026-12-18, interim measure where a direct switch to PQC is not possible: replace 256-bit curves with curves of at least 384 bits as soon as possible. Next edition expected in early 2027.",
 
   "tls_versions": {
     "TLSv1.3": {"status": "recommended", "score": 100},
-    "TLSv1.2": {"status": "acceptable", "score": 60, "notes": "Allowed with restricted cipher suites"},
+    "TLSv1.2": {"status": "acceptable", "score": 60, "notes": "Recommended only until the end of 2031 (TR-02102-2)"},
     "TLSv1.1": {"status": "disallowed", "score": 0},
     "TLSv1.0": {"status": "disallowed", "score": 0},
     "SSLv3":   {"status": "disallowed", "score": 0},
@@ -51,22 +51,21 @@
 
   "key_sizes": {
     "RSA": {
-      "minimum_acceptable": 2000,
+      "minimum_acceptable": 3000,
       "recommended": 3000,
-      "mandatory_from_2026": 3000,
       "disallowed_below": 1000,
-      "notes": "BSI requires minimum 3000 bits from 2026 for new deployments"
+      "notes": "At least 3000 bits (TR-02102-1 Table 1.2, sections 2.3.2 and 5.3.1)"
     },
     "ECDSA": {
       "minimum_bits": 250,
+      "recommended_bits": 384,
       "recommended_curves": ["brainpoolP256r1","brainpoolP384r1","brainpoolP512r1","P-256","P-384","P-521"],
       "preferred_curves": ["brainpoolP256r1","brainpoolP384r1"],
       "deprecated_curves": ["secp192r1","secp160r1","secp112r1"]
     },
     "DH": {
-      "minimum_acceptable": 2000,
+      "minimum_acceptable": 3000,
       "recommended": 3000,
-      "mandatory_from_2026": 3000,
       "disallowed_below": 1000
     },
     "ECDH": {
@@ -82,11 +81,11 @@
     "SHA-512":   {"status": "recommended", "score": 100},
     "SHA-384":   {"status": "recommended", "score": 100},
     "SHA-256":   {"status": "recommended", "score": 90},
-    "SHA-224":   {"status": "acceptable", "score": 50},
+    "SHA-224":   {"status": "deprecated", "score": 40, "notes": "Digest below the 240 bits required"},
     "SHA-1":     {"status": "disallowed", "score": 0, "notes": "Disallowed in BSI since 2019"},
     "MD5":       {"status": "disallowed", "score": 0},
     "MD4":       {"status": "disallowed", "score": 0},
-    "RIPEMD-160":{"status": "acceptable", "score": 50}
+    "RIPEMD-160":{"status": "deprecated", "score": 20, "notes": "Digest below the 240 bits required"}
   },
 
   "pqc_algorithms": {
@@ -95,9 +94,9 @@
     "ML-DSA-65":   {"status": "recommended", "type": "signature"},
     "ML-DSA-87":   {"status": "recommended", "type": "signature"},
     "FrodoKEM":    {"status": "acceptable", "type": "kem", "notes": "BSI recommends for conservative deployments"},
-    "Classic McEliece": {"status": "acceptable", "type": "kem"}
+    "Classic McEliece": {"status": "deprecated", "type": "kem", "notes": "BSI advises against new use since 2026-09-29"}
   },
 
-  "security_strength_minimum": 100,
+  "security_strength_minimum": 120,
   "security_strength_recommended": 128
 }

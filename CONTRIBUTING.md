@@ -133,7 +133,7 @@ string from the `VERSION` file automatically via `version.py`.
 
 The `guidelines/` directory contains versioned JSON files that define
 cryptographic weakness rules.  When a new version of NIST SP 800-131A,
-BSI TR-02102-1, or CCN-STIC-221 is published:
+BSI TR-02102-1, CCN-STIC-221 or ANSSI-PG-083 is published:
 
 1. **Do not edit the existing JSON file in place.** Copy it:
    ```bash

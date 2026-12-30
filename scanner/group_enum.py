@@ -83,7 +83,7 @@ GROUPS: dict[str, int] = {
     "ffdhe2048":              0x0100,
     "ffdhe3072":              0x0101,
     "ffdhe4096":              0x0102,
-    # PQC hybrids (RFC 9370 / draft-kwiatkowski-tls-ecdhe-mlkem)
+    # PQC hybrids (RFC 10024)
     "X25519MLKEM768":         0x11EC,
     "SecP256r1MLKEM768":      0x11EB,
     "SecP384r1MLKEM1024":     0x11ED,

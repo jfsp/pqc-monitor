@@ -27,7 +27,7 @@ PQC-Monitor assesses the cryptographic posture of web services within a sector a
 tracking readiness for Post-Quantum Cryptography (PQC) migration. It provides:
 
 - TLS/certificate discovery and analysis across a list of domains
-- Scoring against NIST SP 800-131Ar3, BSI TR-02102-1, and CCN-STIC-221
+- Scoring against NIST IR 8547 / SP 800-131A, BSI TR-02102-1, CCN-STIC-221 and ANSSI-PG-083
 - Detection of the post-quantum key-exchange groups a server offers, over HTTPS and
   mail STARTTLS, and of servers that offer one but still select a classical group
   for browsers
@@ -152,9 +152,10 @@ pqc-monitor/
 ├── scripts/                    # Operational scripts — see scripts/README.md
 │
 ├── guidelines/                 # Versioned cryptographic policy rules (JSON)
-│   ├── nist_800_131a.json      # NIST SP 800-131Ar3 (Oct 2024)
+│   ├── nist_800_131a.json      # NIST IR 8547 (Oct 2026) / SP 800-131A
 │   ├── bsi_tr02102.json        # BSI TR-02102-1 (2026-01)
-│   └── ccn_stic_221.json       # CCN-STIC-221 (2023)
+│   ├── ccn_stic_221.json       # CCN-STIC-221 v3.0 (Nov 2026)
+│   └── anssi_pg_083.json       # ANSSI-PG-083 v3.00 (Mar 2026)
 │
 ├── systemd/                    # Systemd deployment files
 │   ├── pqc-monitor.target      # Service group target
@@ -164,7 +165,7 @@ pqc-monitor/
 │   └── nginx-pqc-monitor.conf  # Sample nginx reverse proxy config
 │
 ├── docs/                       # User manual, DATABASE.md, CBOM algorithm search, presentation
-├── tests/                      # 839 unit tests
+├── tests/                      # 859 unit tests
 └── config/
     └── config.yaml.example     # Annotated configuration template
 ```
@@ -390,7 +391,7 @@ Key settings:
 | `scanning.allow_private_addresses` | `false` | Scan names that resolve to private, loopback or link-local addresses. Only for internal deployments |
 | `scanning.use_starttls` | `true` | Also probe STARTTLS ports (25/587/2525/143/110) |
 | `scheduler.default_interval_days` | `90` | Present in the example config but not currently read; the auto schedules default to 30 days (`schedule_audit.py --interval-days`) and `schedule --interval` sets its own |
-| `guidelines.active` | all three | Which guideline files to apply |
+| `guidelines.active` | all four | Which guideline files to apply. A list in `config.yaml` replaces the default, so add new files to it |
 | `mail.enabled` | `false` | Optional SMTP mailer (password-reset emails) |
 | `mail.mode` | `local` | `local` (local MTA) or `relay` (authenticated submission) |
 | `reset.token_ttl_minutes` | `45` | Password-reset token lifetime |
@@ -699,7 +700,7 @@ sudo -u pqcmonitor /opt/pqc-monitor/.venv/bin/python3 \
     -m unittest discover -s /opt/pqc-monitor/tests -p 'test_*.py'
 ```
 
-839 tests covering: scoring engine, database layer, guidelines JSON, scanner
+859 tests covering: scoring engine, database layer, guidelines JSON, scanner
 modules, CDN detection, certificate chain validation, cipher enumeration,
 STARTTLS/MX handling, SSL Labs client and sweep, scheduler, DNS status of
 no-TLS domains, trends, CT monitor, roadmap generator, CBOM export,
@@ -716,9 +717,10 @@ the CycloneDX 1.6 and 1.7 schemas. Without it that check is skipped.
 
 | ID | Name | Version | Source |
 |----|------|---------|--------|
-| `nist_800_131a` | NIST SP 800-131Ar3 | Oct 2024 IPD | [doi.org/10.6028/NIST.SP.800-131Ar3.ipd](https://doi.org/10.6028/NIST.SP.800-131Ar3.ipd) |
+| `nist_800_131a` | NIST IR 8547 / SP 800-131A | IR 8547 final (Oct 2026); SP 800-131A r3 draft (Oct 2024) | [doi.org/10.6028/NIST.IR.8547](https://doi.org/10.6028/NIST.IR.8547) |
 | `bsi_tr02102` | BSI TR-02102-1 | 2026-01 | [bsi.bund.de/TG02102](https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf) |
-| `ccn_stic_221` | CCN-STIC-221 | 2023 | [ccn-cert.cni.es](https://www.ccn-cert.cni.es) |
+| `ccn_stic_221` | CCN-STIC-221 | 3.0 (Nov 2026) | [ccn-cert.cni.es](https://www.ccn-cert.cni.es) |
+| `anssi_pg_083` | ANSSI-PG-083 | 3.00 (Mar 2026), with the notice of 2026-12-18; TLS suites from SDE-NT-35 v1.2 | [cyber.gouv.fr](https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-mecanismes-crypto-3.00.pdf) |
 
 When a guideline is updated: edit the JSON file, then re-assess existing scans
 without rescanning:
@@ -736,8 +738,8 @@ python3 pqc_monitor.py reassess <run_id>
 |-------|-------|---------|
 | 🔴 Critical | 0–25 | Broken/deprecated: RC4, DES, MD5, RSA-1024, SHA-1 certs |
 | 🟠 Weak | 26–50 | Below recommended minimums; no PQC |
-| 🟡 Moderate | 51–75 | Good classical crypto (TLS 1.3, ECDHE, SHA-256); no PQC yet |
-| 🟢 Ready | 76–100 | PQC detected (ML-KEM, ML-DSA) or transition complete |
+| 🟡 Moderate | 51–75 | Good classical crypto (TLS 1.3, ECDHE, SHA-256). Highest level without PQC key exchange |
+| 🟢 Ready | 76–100 | PQC key exchange offered (ML-KEM) and good classical crypto |
 | ⚪ N/A (`na`) | — | No reachable TLS service; excluded from averages, level counts, roadmaps and the main monthly scan. Rescanned monthly if the name still resolves; shown as "No DNS" and not scanned if it does not |
 
 ---

@@ -170,6 +170,29 @@ class TestPhaseAssignment(unittest.TestCase):
         self.assertGreater(len(p3_cdn), 0)
 
 
+# ── Certificate key steps ─────────────────────────────────────────────────────
+
+class TestCertificateKeySteps(unittest.TestCase):
+    """RSA and ECDSA findings share the key_size category but not the step."""
+
+    RSA   = _finding("high", "key_size", "RSA key below minimum: 2048 bits")
+    ECDSA = _finding("medium", "key_size", "ECDSA key size 256 bits is below recommended 384")
+
+    def _steps(self, *findings):
+        items = generate_domain_roadmap(_assessment(findings=list(findings))).items
+        return {i["action"].split()[1] for i in items if i["category"] == "key_size"}
+
+    def test_each_key_type_gets_its_own_step(self):
+        self.assertEqual(self._steps(self.RSA), {"RSA"})
+        self.assertEqual(self._steps(self.ECDSA), {"ECDSA"})
+        self.assertEqual(self._steps(self.RSA, self.ECDSA), {"RSA", "ECDSA"})
+        self.assertEqual(self._steps(), set())
+
+    def test_no_step_recommends_p256(self):
+        items = generate_domain_roadmap(_assessment(findings=[self.RSA, self.ECDSA])).items
+        self.assertFalse([i["action"] for i in items if "P-256" in str(i["target_state"])])
+
+
 # ── Target date tests ─────────────────────────────────────────────────────────
 
 class TestTargetDates(unittest.TestCase):
@@ -216,6 +239,12 @@ class TestTargetDates(unittest.TestCase):
         items = self._items(date(2026, 12, 30))
         self.assertEqual(self._dates(items, PHASE_2), [])
         self.assertEqual(min(self._dates(items, PHASE_3)), date(2027, 6, 30))
+
+    def test_hybrid_key_exchange_due_by_the_ens_alta_date(self):
+        items = self._items(date(2026, 12, 30), cdn_name="Cloudflare")
+        due = {i["target_date"] for i in items
+               if "hybrid PQC key exchange" in i["action"] or "CDN" in i["action"]}
+        self.assertEqual(due, {"2027-12-31"})
 
     def test_today_is_read_at_generation_not_at_import(self):
         a = self._items(date(2027, 1, 1), **self.FULL)

@@ -26,7 +26,7 @@
 
 ## 1. Project Overview
 
-PQC-Monitor is an open-source platform for assessing the Post-Quantum Cryptography (PQC) readiness of internet-facing services within a sector or region. It performs passive TLS/certificate reconnaissance, scores each domain against regulatory guidelines (NIST SP 800-131Ar3, BSI TR-02102-1, CCN-STIC-221), tracks migration progress over time, and generates actionable migration roadmaps.
+PQC-Monitor is an open-source platform for assessing the Post-Quantum Cryptography (PQC) readiness of internet-facing services within a sector or region. It performs passive TLS/certificate reconnaissance, scores each domain against regulatory guidelines (NIST IR 8547 / SP 800-131A, BSI TR-02102-1, CCN-STIC-221, ANSSI-PG-083), tracks migration progress over time, and generates actionable migration roadmaps.
 
 **Technology stack:**
 Python 3.10+ · Flask 3.x · SQLite (WAL mode) · Gunicorn (production) · Werkzeug password hashing · dnspython · Chart.js (dashboard) · Jinja2 templates. The scheduler is a DB-driven ticker thread since v1.12.0 (APScheduler was dropped from `requirements.txt` in v1.13.0).
@@ -1176,6 +1176,82 @@ one. Tests: `tests/test_roadmap.py` `TestTargetDates`.
 - The CSP still needs `'unsafe-inline'` (§8.9).
 - Phase 2 of user management: TOTP 2FA (schema v20), self-service e-mail change.
 
+### 2.12i — Unreleased: national guidelines, December 2026 (2026-12-30)
+
+Rules updated from the primary documents in the Project, and France added.
+
+| File | Now based on | Effect on findings |
+|---|---|---|
+| `nist_800_131a.json` | IR 8547 final (Oct 2026); SP 800-131A Rev. 2 final, Rev. 3 still a draft | Dates only: all classical public-key deprecated after 2030, disallowed after 2035 |
+| `bsi_tr02102.json` | TR-02102-1 2026-01; update of 2026-12-18 | RSA-2048 high (was medium); ECDSA below 384 bits medium |
+| `ccn_stic_221.json` | v3.0 (Nov 2026); CCN-STIC-807 §6 | RSA-2048 high (was medium); TLS 1.2 suites acceptable (H) instead of recommended |
+| `anssi_pg_083.json` (new) | PG-083 v3.00; notice of 2026-12-18; SDE-NT-35 v1.2 for TLS | RSA-2048 medium; ECDSA below 384 bits medium |
+
+**Mapping.** CCN: R → recommended, H → acceptable, not listed → deprecated. IDs did not
+change: `config.yaml` and `assessments.guidelines_used` refer to them.
+
+**Code.**
+- `crypto_assessor.py`: `DEFAULT_GUIDELINES` is the only default list (it was repeated in
+  four files; `None` from the config means default). New key
+  `key_sizes.ECDSA.recommended_bits`, same treatment as RSA `recommended`. Duplicate
+  findings are merged and name all their guidelines (the later ones used to be lost).
+- `MAX_SCORE_WITHOUT_PQC` = 75: no `ready` without PQC key exchange. The score is capped,
+  not only the level, so `level == score_to_level(score)` still holds everywhere.
+- `community_report.py` and `grLevel()` treated 75 as Ready; now Moderate.
+- `roadmap/generator.py`: separate step for ECDSA; `HYBRID_KEX_TARGET` = 2027-12-31.
+- Keys the assessor reads: `tls_versions`, `cipher_suites`, `hash_functions`, RSA
+  (`minimum_acceptable`, `recommended`, `disallowed_below`) and ECDSA (`minimum_bits`,
+  `recommended_bits`). The rest (`DH`, `pqc_algorithms`, curves, `notes`) is reference only.
+
+**Score impact** (synthetic, TLS 1.3 with a clean chain):
+
+| Server | Before | After |
+|---|---|---|
+| RSA-2048, classical | 74 moderate | 72 moderate |
+| RSA-2048, PQC | 85 ready | 83 ready |
+| RSA-3072 or larger, or ECDSA, classical | 77 **ready** | 75 **moderate** |
+| ECDSA P-256, PQC | 88 ready | 87 ready |
+| RSA-3072 or larger, or ECDSA P-384, PQC | 87–88 ready | unchanged |
+
+TLS 1.2 servers lose 1 to 3 points. Trends show a step on the day of the reassessment.
+
+**Deploy**
+1. `scripts/deploy.sh --dry-run`, then deploy. Web and scheduler restart (`scanner/`).
+2. Add `- anssi_pg_083` under `guidelines.active` in `/etc/pqc-monitor/config.yaml` and
+   restart both services. A list there replaces the default.
+3. Count the domains that will leave `ready` because of the cap:
+   ```sql
+   SELECT COUNT(*) FROM assessments a
+   JOIN (SELECT domain, MAX(assessed_at) AS m FROM assessments GROUP BY domain) l
+     ON l.domain = a.domain AND l.m = a.assessed_at
+   WHERE a.level = 'ready' AND a.has_pqc = 0;
+   ```
+   Then reassess (score-only, no network): `scripts/reassess_all.py --dry-run`, then
+   without `--dry-run`.
+4. Regenerate saved roadmaps with *Save to database*.
+
+**Open**
+- **P-256 CA keys** (X-2 part 2) are still not reported. BSI's update of 2026-12-18 lists
+  dates earlier than Chrome's 2027-03-15: Windows stops trusting public P-256 roots on
+  2027-02-23, and Google Trust Services revokes its P-256 intermediates within 90 days of
+  2026-12-03.
+- NIST announced a shorter timeline on 2026-12-03 (no date). BSI TR-02102 is due early
+  2027, and ANSSI will revise its guides.
+- The BSI suite list was not checked against TR-02102-2 (the PDF could not be read in this
+  session). ChaCha20-Poly1305 may not be in it.
+- Offered groups are not graded per guideline: ffdhe2048 and MLKEM512 are not authorised by
+  CCN; ANSSI accepts X25519MLKEM768 and SecP256r1MLKEM768 only transitionally.
+- A server that offers only draft Kyber groups still counts as PQC, so it is not capped.
+- `guidelines/` is not a restart trigger in `deploy.sh`: after a JSON-only change, restart
+  both services by hand.
+- `POST /api/reassess` (admin) uses the `guidelines` ids from the request as file names
+  without checking them against the known ids.
+- Group Report bands (30/55/75) differ from the assessor's (25/50/75).
+- `docs/PQC-Monitor-User-Manual.docx` was not updated; do it at the next release.
+
+Tests: `test_assessor.py` (`TestNationalRules`, `TestReadyNeedsPQC`, `TestGuidelineJSON`),
+`test_roadmap.py` (`TestCertificateKeySteps`), `test_communities.py` (`TestReadyThreshold`).
+
 ### 2.13 — Production actions taken on the live DB (v1.10.0 session)
 
 1. Ran `fix_mx_entries.py` — repaired malformed `domain` keys
@@ -1329,7 +1405,7 @@ pqc-monitor/
 │   └── tld_geo.csv         # ccTLD → country_code/country/region mapping
 ├── domain_discovery/
 │   └── domain_finder.py    # AI-powered domain discovery (Claude API)
-├── guidelines/             # JSON rule files (nist_800_131a, bsi_tr02102, ccn_stic_221)
+├── guidelines/             # JSON rule files (nist_800_131a, bsi_tr02102, ccn_stic_221, anssi_pg_083)
 ├── roadmap/
 │   └── generator.py        # PQC migration roadmap generator
 ├── reports/
@@ -1397,7 +1473,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW v1.13.0)
-├── tests/                  # 839 tests (597 at v1.12.0 + 242 since);
+├── tests/                  # 859 tests (839 at v1.13.0 + 20 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -1485,8 +1561,8 @@ enumerate_domain(domain)
 |-------|-------|---------|
 | `critical` | 0–25 | Broken/deprecated algorithms in active use |
 | `weak` | 26–50 | Acceptable today but not PQC-ready |
-| `moderate` | 51–75 | Good classical crypto, no PQC yet |
-| `ready` | 76–100 | PQC algorithms present or fully prepared |
+| `moderate` | 51–75 | Good classical crypto. The highest level without PQC key exchange (§2.12i) |
+| `ready` | 76–100 | PQC key exchange offered and good classical crypto |
 | `na` | — | No TLS service found — not applicable |
 
 `na` domains are excluded from all score averages, level counts, and roadmap generation.
@@ -2618,7 +2694,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **839 tests** (597 at v1.12.0 + 242 added since). All pass
+Current suite: **859 tests** (839 at v1.13.0 + 20 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

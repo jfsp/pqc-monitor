@@ -111,6 +111,9 @@ This project uses [Semantic Versioning](https://semver.org/).
   lists the domains not scanned and names `scanning.allow_private_addresses`.
 
 ### Fixed
+- The Dashboard's Key column and the domain view's "Key:" line always showed "—":
+  they read a field the API does not return. They show the certificate key types
+  of the assessment (`key_types`).
 - **HSTS was reported missing on sites that redirect `/`.** The header check read
   only the response to `HEAD /`; when that is a redirect without the header, the domain got a "no HSTS" finding. Redirects that
   stay on the same host, scheme and port are now followed (at most 3, within the

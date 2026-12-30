@@ -103,6 +103,7 @@ copy it to `/etc/systemd/system/` and `systemctl daemon-reload` by hand.
 | Unreleased | **TLS 1.2 ECDHE curve enumeration** (`enumerate_tls12_groups()`, `domain_extra['tls12_groups']`, inventory only, no score change); CBOM renders TLS 1.2 groups, brainpool curves, `secp224r1` |
 | Unreleased | Group enumeration: `ffdhe4096`, brainpool TLS 1.3 groups (§2.12g) |
 | Unreleased | Fix: HSTS behind a same-host redirect reported as missing (§2.12g) |
+| Unreleased | Fix: Key column always "—" (§2.12g) |
 | 1.12.0 | Time-based **Trends** (`data/trends.py`: calendar buckets, auto granularity, snapshot/activity, org/community scope, RBAC fix, result cache, covering index `idx_assessments_trend`); DB-driven scheduler (`next_run` source of truth, APScheduler removed); no-TLS monthly rescan + `dns_status`; throttled SSL Labs sweep (inline scan lookup removed); domain detail screen (`#domain/<name>`); dashboard loading state; fix: IP-address SANs dropped the domain's result; fix: `/api/domain` never returned `group_enum` |
 
 ### 2.8 — v1.8.0 detail
@@ -1046,6 +1047,13 @@ curve delta).
   over 2 KB are refused. `chain_validator` uses N = 3; `cdn_detector` keeps 0 (it
   fingerprints the first response). The finding changes only after a rescan:
   `has_hsts` is stored in the `chain` blob. Tests: `tests/test_hsts_redirect.py`.
+
+- **Key column (delta 5).** The Dashboard's Key column, its sort and the domain
+  view's "Key:" line read `a.key_type`, which no API returns (the column is
+  `assessments.key_types`, a JSON list such as `["RSA"]`), so they always showed
+  "—". `keyTypesText()` in `dashboard/app.py` reads `key_types`. Rows written
+  between 2026-07-12 and delta 01 have `key_types` only after
+  `scripts/backfill_services_assessed.py` (§8.8 #1). Tests: `tests/test_key_column.py`.
 
 ### 2.13 — Production actions taken on the live DB (v1.10.0 session)
 

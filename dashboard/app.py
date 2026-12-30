@@ -1337,8 +1337,8 @@ function applyFilterAndSort() {
       av = LEVEL_ORDER[a.level] ?? 99;
       bv = LEVEL_ORDER[b.level] ?? 99;
     } else if (_sortCol === 'key_type') {
-      av = (a.key_type || '').toLowerCase();
-      bv = (b.key_type || '').toLowerCase();
+      av = keyTypesText(a).toLowerCase();
+      bv = keyTypesText(b).toLowerCase();
     } else if (_sortCol === 'has_pqc') {
       av = a.has_pqc ? 1 : 0;
       bv = b.has_pqc ? 1 : 0;
@@ -1384,7 +1384,7 @@ function renderAssessments(items) {
       <td>${isNA ? '<span class="score-badge score-na">N/A</span>' : `<span class="score-badge score-${lc}">${a.score??'?'}</span>`}</td>
       <td><span class="level-dot dot-${lc}"></span>${isNA ? naLabelHtml(a) : ucfirst(lc)}</td>
       <td>${tlsArr.map(t=>`<span class="tls-pill">${esc(t)}</span>`).join(' ')}</td>
-      <td style="font-family:var(--font-mono);font-size:0.75rem">${esc(a.key_type||'—')}</td>
+      <td style="font-family:var(--font-mono);font-size:0.75rem">${esc(keyTypesText(a)||'—')}</td>
       <td>${a.has_pqc ? '<span class="pqc-pill">✓ PQC</span>' : '<span style="color:var(--muted);font-size:0.75rem">—</span>'}</td>
       <td style="font-size:0.75rem">
         ${isNA ? '<span style="color:var(--muted);font-size:0.75rem">—</span>' : (
@@ -1733,7 +1733,7 @@ function _dvRenderSummary() {
         <div style="font-size:.8rem">TLS: <span style="color:var(--accent)">${esc((tryJSON(a.tls_versions)||[]).join(', '))||'—'}</span></div>
         <div style="font-size:.8rem;margin-top:.25rem">TLS ports: ${renderTlsPorts(d.tls_ports)}</div>
         ${cipherSummary}
-        <div style="font-size:.8rem;margin-top:.25rem">Key: <span style="font-family:var(--font-mono);font-size:.75rem">${esc(a.key_type)||'—'}</span></div>
+        <div style="font-size:.8rem;margin-top:.25rem">Key: <span style="font-family:var(--font-mono);font-size:.75rem">${esc(keyTypesText(a))||'—'}</span></div>
         <div style="font-size:.8rem;margin-top:.25rem">PQC: <span style="${a.has_pqc?'color:#a78bfa':'color:var(--muted)'}">${a.has_pqc?'Detected':'Not detected'}</span></div>
         ${a.cert_expiry_days!=null?`<div style="font-size:.8rem;margin-top:.25rem">Cert expires: <span style="color:${a.cert_expiry_days<30?'var(--critical)':'var(--text)'}">${a.cert_expiry_days} days</span></div>`:''}
         ${sslLabsBadge(ssllabs, domain)}
@@ -2408,6 +2408,12 @@ function tryJSON(v) {
   if (!v) return null;
   if (typeof v === 'object') return v;
   try { return JSON.parse(v); } catch { return null; }
+}
+// Certificate key types of an assessment row (assessments.key_types, a JSON
+// list). There is no key_type column: the Key column used to show "—" always.
+function keyTypesText(a) {
+  const k = tryJSON(a && a.key_types);
+  return Array.isArray(k) ? k.filter(x => typeof x === 'string').join(', ') : '';
 }
 function ucfirst(s) { return s ? s[0].toUpperCase() + s.slice(1) : ''; }
 function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }

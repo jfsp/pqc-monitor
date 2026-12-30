@@ -367,8 +367,33 @@ def _findings_to_items(domain: str, findings: list,
             target_state="RSA ≥ 3072 bits or ECDSA P-384",
         ))
 
+    # Certificate issued under a P-256 CA key (low = private CA, no deadline)
+    p256_ca = [f for f in finding_cats.get("chain", [])
+               if "P-256 CA key" in f.get("message", "")]
+    if any(f.get("severity") in ("critical", "high") for f in p256_ca):
+        _add(_item(
+            domain, PHASE_1, "chain",
+            action="Replace certificate issued under a P-256 CA key",
+            detail=(
+                "Browsers and Windows stop trusting ECDSA P-256 CA keys: Windows drops "
+                "P-256 roots on 2027-02-23; Chrome, Edge, Firefox and Apple reject any "
+                "P-256 CA key from 2027-03-15. Request a certificate from a hierarchy "
+                "with RSA or ECDSA P-384 CA keys, install its full chain, and check "
+                "that automatic renewal uses the new CA."
+            ),
+            effort=EFFORT_LOW,
+            priority=1,
+            depends_on=[],
+            target_date=today + timedelta(days=14),
+            guideline_refs=["Microsoft Trusted Root Program 2026-12-04",
+                            "Chrome Root Program 2026-12-03", "BSI update 2026-12-18"],
+            current_state="P-256 CA key in the certificate chain",
+            target_state="Chain with RSA or ECDSA P-384 CA keys only",
+        ))
+
     # Broken intermediate CA in chain
-    if finding_sevs.get("chain") == "critical":
+    if any(f.get("severity") == "critical" and f not in p256_ca
+           for f in finding_cats.get("chain", [])):
         _add(_item(
             domain, PHASE_1, "chain",
             action="Fix certificate chain (broken intermediate)",

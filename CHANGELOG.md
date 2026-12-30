@@ -18,6 +18,13 @@ domains are reassessed: read *Upgrade notes*.
 - **ECDSA P-256 certificates**: medium finding for BSI and ANSSI, which since
   2026-12-18 advise curves of at least 384 bits as an interim measure. The roadmap has
   a matching step, "Reissue ECDSA certificate with P-384 or larger".
+- **P-256 CA keys.** A certificate issued under an ECDSA P-256 CA key gets a high
+  finding, which becomes critical when the CA stops being trusted: 2027-02-23 for P-256
+  roots (Windows), 2027-03-15 for any P-256 CA key (Chrome, Edge, Firefox, Apple, and the
+  revocation planned by Google Trust Services). It is found even if the server does not
+  send the CA certificate. Certificates without embedded SCTs, most likely from a private
+  CA, get a low finding. The chain score drops by 15, then 30, and Phase 1 of the roadmap
+  has the step "Replace certificate issued under a P-256 CA key".
 
 ### Changed
 - **NIST**: based on IR 8547 (final, October 2026). All classical public-key
@@ -44,6 +51,9 @@ domains are reassessed: read *Upgrade notes*.
 - Run `scripts/reassess_all.py` (score-only, no network) to apply the new rules. Trends
   show a step on that date: it is a change of rules, not of the servers.
 - Saved roadmaps keep the old dates until they are regenerated with *Save to database*.
+- **Run `scripts/reassess_all.py` again on 2027-02-23 and 2027-03-15.** Severity is
+  calculated when a domain is scanned or reassessed, so stored findings stay high until
+  then. P-256 CAs whose certificate the server does not send appear after the next rescan.
 
 ---
 

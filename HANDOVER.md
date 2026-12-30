@@ -1231,10 +1231,7 @@ TLS 1.2 servers lose 1 to 3 points. Trends show a step on the day of the reasses
 4. Regenerate saved roadmaps with *Save to database*.
 
 **Open**
-- **P-256 CA keys** (X-2 part 2) are still not reported. BSI's update of 2026-12-18 lists
-  dates earlier than Chrome's 2027-03-15: Windows stops trusting public P-256 roots on
-  2027-02-23, and Google Trust Services revokes its P-256 intermediates within 90 days of
-  2026-12-03.
+- P-256 CA keys: done, see §2.12j.
 - NIST announced a shorter timeline on 2026-12-03 (no date). BSI TR-02102 is due early
   2027, and ANSSI will revise its guides.
 - The BSI suite list was not checked against TR-02102-2 (the PDF could not be read in this
@@ -1251,6 +1248,59 @@ TLS 1.2 servers lose 1 to 3 points. Trends show a step on the day of the reasses
 
 Tests: `test_assessor.py` (`TestNationalRules`, `TestReadyNeedsPQC`, `TestGuidelineJSON`),
 `test_roadmap.py` (`TestCertificateKeySteps`), `test_communities.py` (`TestReadyThreshold`).
+
+### 2.12j — Unreleased: ECDSA P-256 CA keys (2026-12-30)
+
+| Date | Who | What stops being trusted |
+|---|---|---|
+| 2027-02-23 | Windows (Microsoft Trusted Root Program, 2026-12-04) | P-256 **roots** |
+| 2027-03-15 | Chrome 164+, Edge, Firefox, Apple | Public chains with **any** P-256 CA key |
+| 2027-03-15 | Google Trust Services | Plans to revoke WE1–WE5 and AE1 (Mozilla bug 2104141, update of 2026-12-28; the first notice said within 90 days) |
+
+The key of the server certificate itself is not affected. Locally trusted private PKIs
+are not affected in Chrome.
+
+**Design.** `chain_validator.p256_ca_finding(certs)` follows the leaf's own path through the
+certificates sent and returns one finding, or None. `chain_findings()` adds it,
+`_assess_chain()` takes the penalty from it (high −15, critical −30 on the chain
+component), and the roadmap adds a Phase 1 step.
+- **CA not sent.** `cert_fields.signer_ec_bits()` reads the size of the signing key from the
+  ECDSA signature: r and s are below the order of the signer's curve, so at most 256 bits
+  for P-256. Stored as `CertNode.signer_ec_bits`.
+- **Private CA.** Public certificates embed SCTs (`CertNode.has_sct`). Without them the
+  finding is low. A public CA that delivers SCTs only in the TLS handshake would also be
+  low; the text says so.
+- **Severity** is high, then critical from `P256_ROOT_DISTRUST` or `P256_CA_DISTRUST`. If a
+  vendor moves a date, change the constant and the texts (finding, roadmap).
+- **CCADB index (X-2) not used.** The chain and the signature are enough for this check. The
+  index would only add the CA owner and root program status, at the cost of a data file to
+  refresh and several MB of memory per process.
+
+**Stored data.** Blobs that include the CA certificate get the finding from a score-only
+reassessment. The other two checks need a rescan (monthly schedule).
+
+**Deploy**
+1. Deploy; web and scheduler restart. Then `scripts/reassess_all.py`.
+2. Affected domains, most urgent first:
+   ```sql
+   SELECT a.domain, json_extract(f.value, '$.severity') AS severity,
+          json_extract(f.value, '$.message') AS finding
+   FROM (SELECT domain, MAX(assessed_at) AS m FROM assessments GROUP BY domain) l
+   JOIN assessments a ON a.domain = l.domain AND a.assessed_at = l.m,
+        json_each(a.findings_json) f
+   WHERE json_extract(f.value, '$.message') LIKE '%P-256 CA key%'
+   ORDER BY severity, a.domain;
+   ```
+3. **Run `scripts/reassess_all.py` on 2027-02-23 and 2027-03-15**: severity is
+   calculated when a domain is scanned or reassessed.
+
+**Limits**
+- Clients may build another path than the one sent (cross-signed CAs), so a P-256 key
+  above the issuing CA can be avoidable. A P-256 *issuing* CA is not.
+- STARTTLS-only hosts have no chain analysis, so mail-only servers are not covered.
+- The finding does not force the level: a site can be critical here and still `moderate`.
+
+Tests: `tests/test_p256_ca.py` (17, with generated certificates).
 
 ### 2.13 — Production actions taken on the live DB (v1.10.0 session)
 
@@ -1473,7 +1523,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW v1.13.0)
-├── tests/                  # 859 tests (839 at v1.13.0 + 20 since);
+├── tests/                  # 876 tests (839 at v1.13.0 + 37 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -2694,7 +2744,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **859 tests** (839 at v1.13.0 + 20 added since). All pass
+Current suite: **876 tests** (839 at v1.13.0 + 37 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

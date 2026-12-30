@@ -15,7 +15,7 @@ import os
 from typing import Optional
 from dataclasses import dataclass, asdict, field
 
-from scanner.chain_validator import weakest_strength, HTTP_PORTS
+from scanner.chain_validator import p256_ca_finding, weakest_strength, HTTP_PORTS
 
 logger = logging.getLogger(__name__)
 
@@ -605,6 +605,12 @@ class CryptoAssessor:
             score -= 20
         elif 0 < weakest < 128:
             score -= 5
+
+        # P-256 CA key: as a weak intermediate now, as a broken one once distrusted.
+        # The finding itself comes from chain_findings().
+        p256 = p256_ca_finding(chain.get("certs"))
+        if p256:
+            score -= {"critical": 30, "high": 15}.get(p256["severity"], 0)
 
         if chain.get("port", 443) in HTTP_PORTS and not chain.get("has_hsts"):
             score -= 5

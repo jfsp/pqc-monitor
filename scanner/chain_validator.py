@@ -21,6 +21,8 @@ Chain findings that are detected:
   - Leaf cert      : key size, hash alg, expiry, self-signed, SAN coverage
   - Intermediate   : key size, hash alg, path-length constraint violations
   - Root CA        : known-weak roots (MD5/SHA-1 signed), key size
+  - P-256 CA keys  : distrusted by browsers and Windows in 2027, also when the
+                     CA certificate is not sent (see p256_ca_finding)
   - Chain ordering : detects chains sent out of order by the server
   - Chain gaps     : issuer/subject mismatches indicating incomplete chains
   - Pinning hints  : HPKP header (deprecated) or Expect-CT presence
@@ -37,12 +39,13 @@ import logging
 import socket
 import ssl
 from dataclasses import dataclass, field, asdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Optional
 
 from scanner import net
-from scanner.cert_fields import (SIG_OID_NAMES, dn_string, key_info,
-                                 signature_hash, signature_name)
+from scanner.cert_fields import (SIG_OID_NAMES, dn_string, has_embedded_scts,
+                                 key_info, signature_hash, signature_name,
+                                 signer_ec_bits)
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +83,8 @@ class CertNode:
     path_length_constraint: Optional[int]
     san_domains: list = field(default_factory=list)
     key_curve: str = ""         # EC curve name (secp384r1, ...); "" for non-EC keys
+    signer_ec_bits: int = 0     # size of the ECDSA key that signed it; 0 = not ECDSA
+    has_sct: Optional[bool] = None   # embedded SCTs; None in older blobs
 
     # Weakness flags (set by _classify_cert_node)
     weak_key: bool = False
@@ -237,6 +242,8 @@ def _parse_cert_node(cert_der: bytes, position: int) -> Optional[CertNode]:
             path_length_constraint=path_len,
             san_domains=sans,
             key_curve=key_curve,
+            signer_ec_bits=signer_ec_bits(cert),
+            has_sct=has_embedded_scts(cert),
         )
         _classify_cert_node(node)
         return node
@@ -302,6 +309,79 @@ def weakest_strength(chain: dict) -> int:
             if isinstance(c, dict) and c.get("role") != "root"]
     vals = [v for v in vals if v > 0]
     return min(vals) if vals else 0
+
+
+# ── P-256 CA keys ─────────────────────────────────────────────────────────────
+
+# Windows removes P-256 roots (Microsoft Trusted Root Program, 2026-12-04).
+P256_ROOT_DISTRUST = date(2027, 2, 23)
+# Chrome, Edge, Firefox and Apple reject chains with any P-256 CA key, and Google
+# Trust Services plans to revoke its P-256 intermediates (Mozilla bug 2104141).
+P256_CA_DISTRUST = date(2027, 3, 15)
+
+
+def _today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+def _is_p256_key(cert: dict) -> bool:
+    if cert.get("key_curve"):
+        return cert["key_curve"] == "secp256r1"
+    # blobs written before the curve was stored
+    return cert.get("key_type") in ("ECDSA", "EC") and cert.get("key_size_bits") == 256
+
+
+def p256_ca_finding(certs: list) -> Optional[dict]:
+    """
+    One finding for the ECDSA P-256 CA keys above the server certificate, or None.
+    *certs* are CertNode dicts as sent, leaf first. Only the leaf's own path is
+    followed. An issuer that was not sent is judged by the signature it made.
+
+    Severity: high, then critical from the date the CA stops being trusted (P-256
+    root 2027-02-23, any other P-256 CA 2027-03-15). Low without embedded SCTs:
+    that is most likely a private CA, which those dates do not cover.
+    """
+    certs = [c for c in certs or [] if isinstance(c, dict)]
+    if not certs or certs[0].get("role") != "leaf":
+        return None
+    path, names, root = [certs[0]], [], False
+    while not path[-1].get("is_self_signed"):
+        cert = path[-1]
+        issuer = next((c for c in certs if c not in path
+                       and c.get("subject_dn") == cert.get("issuer_dn")), None)
+        if issuer is None:
+            if cert.get("signer_ec_bits") == 256:
+                names.append(f"{(cert.get('issuer_cn') or 'unnamed CA')[:64]} (not sent)")
+                root = root or len(path) > 1      # above an intermediate
+            break
+        path.append(issuer)
+        if _is_p256_key(issuer):
+            names.append((issuer.get("subject_cn") or "unnamed CA")[:64])
+            root = root or bool(issuer.get("is_self_signed"))
+    if not names:
+        return None
+
+    finding = {
+        "category": "chain",
+        "message": f"Certificate issued under an ECDSA P-256 CA key: {', '.join(names)}",
+        "guideline": "all",
+    }
+    if certs[0].get("has_sct") is False:
+        finding["severity"] = "low"
+        finding["recommendation"] = (
+            "The certificate has no embedded SCTs, so the CA is probably private and "
+            "the 2027 browser and Windows dates do not apply. If it is a public CA, "
+            "replace the certificate before 2027-02-23. Plan P-384 or RSA-3072+ CA keys.")
+    else:
+        due = P256_ROOT_DISTRUST if root else P256_CA_DISTRUST
+        finding["severity"] = "critical" if _today() >= due else "high"
+        finding["recommendation"] = (
+            "Replace the certificate with one issued under RSA or ECDSA P-384 CA keys, "
+            "and check that automatic renewal uses the new CA. Windows stops trusting "
+            "P-256 roots on 2027-02-23. Chrome, Edge, Firefox and Apple reject any "
+            "P-256 CA key from 2027-03-15, when Google Trust Services also plans to "
+            "revoke its P-256 intermediates. The server's own key is not affected.")
+    return finding
 
 
 # ── Chain extraction ──────────────────────────────────────────────────────────
@@ -564,6 +644,10 @@ def chain_findings(analysis: ChainAnalysis) -> list[dict]:
             "guideline": "all",
             "recommendation": "Reorder chain so leaf is first and root/intermediates follow",
         })
+
+    p256 = p256_ca_finding(analysis.certs)
+    if p256:
+        findings.append(p256)
 
     for cert in analysis.certs:
         role = cert.get("role", "")

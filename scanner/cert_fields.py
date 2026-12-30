@@ -11,6 +11,8 @@ and chain_validator (every certificate of the chain).
                     before cryptography 44) are named from the SPKI OID
                     instead of failing the whole certificate.
   signature_hash()  hash of the signature, or None (EdDSA, ML-DSA, unknown)
+  signer_ec_bits()  size of the EC key that signed the certificate
+  has_embedded_scts()  Certificate Transparency timestamps present
   dn_string()       "OID=value,OID=value" (the format chain_validator has
                     always stored; reports/cbom.py rewrites it to RFC 4514)
 
@@ -108,6 +110,36 @@ def signature_hash(cert):
         return cert.signature_hash_algorithm
     except Exception:              # UnsupportedAlgorithm for unknown OIDs
         return None
+
+
+def signer_ec_bits(cert) -> int:
+    """
+    Size (256, 384 or 521) of the ECDSA key that signed the certificate; 0 for
+    other algorithms. The issuer's certificate is not needed: r and s are
+    integers modulo the order of the signer's curve, so neither exceeds 256
+    bits for P-256, while both staying that small with P-384 has a chance of
+    about 2^-256. Curves of equal size (brainpool) are not told apart; the CA/B
+    Forum Baseline Requirements allow only the NIST ones in public CAs.
+    """
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+    if not signature_name(cert).startswith("ecdsa-with-"):
+        return 0
+    try:
+        size = max(n.bit_length() for n in decode_dss_signature(cert.signature))
+    except ValueError:
+        return 0
+    return 256 if size <= 256 else 384 if size <= 384 else 521
+
+
+def has_embedded_scts(cert) -> bool:
+    """True if the certificate embeds SCTs (RFC 6962), as those of public CAs do."""
+    from cryptography import x509
+    try:
+        cert.extensions.get_extension_for_oid(
+            x509.ExtensionOID.PRECERT_SIGNED_CERTIFICATE_TIMESTAMPS)
+        return True
+    except x509.ExtensionNotFound:
+        return False
 
 
 def key_info(cert) -> tuple[str, int, str]:

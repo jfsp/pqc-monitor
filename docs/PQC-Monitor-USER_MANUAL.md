@@ -47,6 +47,14 @@ CCN (below their 3000-bit minimum) and **medium** for NIST and ANSSI (usable unt
 ECDSA P-256 is **medium** for BSI and ANSSI, which since 2026-12-18 advise curves of at least
 384 bits as an interim measure.
 
+A certificate **issued under a P-256 CA key** is a different and more urgent finding (category
+`chain`): the site will stop working for its visitors. It is **high** now and becomes
+**critical** on 2027-02-23 for P-256 roots (Windows) and on 2027-03-15 for any P-256 CA (Chrome,
+Edge, Firefox, Apple). The fix is a certificate from another CA hierarchy, not a new server key.
+It is **low** when the certificate has no embedded SCTs, because the CA is then probably private
+and those dates do not apply. "(not sent)" after a CA name means the server does not send that
+certificate and its key size was read from the signature it made.
+
 ### 2.2 The PQC readiness score
 
 Each assessment produces an integer score 0–100 and a level. The score is the mean of the

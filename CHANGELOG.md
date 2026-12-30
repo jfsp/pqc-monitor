@@ -11,8 +11,8 @@ This project uses [Semantic Versioning](https://semver.org/).
 ### Added
 - **PQC offered but not used by browsers.** A server can offer X25519MLKEM768 and
   still select a classical group for every browser, when its own order ranks that
-  group first (www.bde.es selects secp384r1). When a PQC group is offered, the
-  scan now sends a Chrome-like ClientHello (X25519MLKEM768 + x25519 key shares,
+  group first and does not take the browser's ML-KEM key share into account. When
+  a PQC group is offered, the scan now sends a Chrome-like ClientHello (X25519MLKEM768 + x25519 key shares,
   plus the same list without key shares and reversed) and records the group the
   server selects (`group_enum`: `browser_group`, `pqc_selected`,
   `server_group_order`). Direct TLS only, 3 more connections. The domain view and
@@ -128,7 +128,8 @@ This project uses [Semantic Versioning](https://semver.org/).
   they read a field the API does not return. They show the certificate key types
   of the assessment (`key_types`).
 - **HSTS was reported missing on sites that redirect `/`.** The header check read
-  only the response to `HEAD /`; when that is a redirect without the header, the domain got a "no HSTS" finding. Redirects that
+  only the response to `HEAD /`; when that is a redirect without the header (some
+  sites redirect `/` to a language path), the domain got a "no HSTS" finding. Redirects that
   stay on the same host, scheme and port are now followed (at most 3, within the
   same timeout). Takes effect when a domain is rescanned.
 - **Certificates with the final PQC OIDs were classified as classical.** The CT

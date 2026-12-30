@@ -2,9 +2,9 @@
 """
 PQC-Monitor: PQC offered but not selected for browsers.
 
-www.bde.es offers X25519MLKEM768, but its own group order puts ffdhe4096,
-ffdhe3072, ffdhe2048, secp384r1 and secp256r1 first: every browser in SSL
-Labs' simulation negotiates secp384r1. group_enum.probe_browser_selection()
+A server can offer X25519MLKEM768 and still select a classical group for every
+browser, when its own order ranks that group first regardless of the key
+shares the browser sent. group_enum.probe_browser_selection()
 asks the server what it selects for a Chrome-like ClientHello (with real
 X25519MLKEM768 + x25519 key shares, and without key shares); the assessor
 raises a MEDIUM finding and scores 60 instead of 95 when the answer is not a
@@ -239,7 +239,7 @@ class TestAgainstOpenSSL(unittest.TestCase):
         finally:
             srv.close()
 
-    def test_bde_like_server_order(self):
+    def test_strict_server_order(self):
         r = self.run_enum("ffdhe4096/ffdhe3072/ffdhe2048/secp384r1/secp256r1/"
                           "X25519MLKEM768/x25519", server_order=True)
         self.assertTrue(r.has_pqc_kem)

@@ -2,10 +2,10 @@
 """
 PQC-Monitor: HSTS behind a same-host redirect (scanner/net.py https_head).
 
-www.bde.es answers HEAD / with 301 to /wbe/es/ and no
-Strict-Transport-Security header; the page it redirects to sends
-max-age=31536000. The scanner read only the first response and reported
-"no HSTS". https_head(follow_same_host=N) now follows redirects that stay on
+During testing it was observed that some sites answer HEAD / with a
+redirect to a path on the same host and no Strict-Transport-Security
+header, while the page it redirects to sends it. The scanner read only the
+first response and reported "no HSTS". https_head(follow_same_host=N) now follows redirects that stay on
 https://host:port; redirects to another host, scheme or port are not
 followed.
 
@@ -38,7 +38,7 @@ def tearDownModule():
 class TestSameHostPath(unittest.TestCase):
 
     def test_relative_and_absolute(self):
-        self.assertEqual(_same_host_path("a.example", 443, "/", "/wbe/es/"), "/wbe/es/")
+        self.assertEqual(_same_host_path("a.example", 443, "/", "/en/"), "/en/")
         self.assertEqual(_same_host_path("a.example", 443, "/x/", "y?z=1"), "/x/y?z=1")
         self.assertEqual(_same_host_path("a.example", 443, "/", "https://A.example/p"), "/p")
         self.assertEqual(_same_host_path("a.example", 443, "/", "https://a.example:443/p"), "/p")
@@ -74,14 +74,14 @@ class TestHeadRedirect(unittest.TestCase):
 
     def test_hsts_after_redirect(self):
         port = self.serve({
-            "/": "HTTP/1.1 301 Moved Permanently\r\nLocation: /wbe/es/",
-            "/wbe/es/": "HTTP/1.1 200 OK\r\n"
+            "/": "HTTP/1.1 301 Moved Permanently\r\nLocation: /en/",
+            "/en/": "HTTP/1.1 200 OK\r\n"
                         "Strict-Transport-Security: max-age=31536000; includeSubDomains",
         })
         h = https_head("127.0.0.1", port, 4, follow_same_host=3)
         self.assertEqual(h.get("strict-transport-security"),
                          "max-age=31536000; includeSubDomains")
-        self.assertEqual(self.requests, ["/", "/wbe/es/"])
+        self.assertEqual(self.requests, ["/", "/en/"])
 
     def test_default_does_not_follow(self):
         port = self.serve({"/": "HTTP/1.1 301 Moved\r\nLocation: /p",

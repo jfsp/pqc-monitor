@@ -1024,14 +1024,16 @@ the elliptic curves offered).
 3. Algorithms tab → search `1.2.840.10045.3.1.7`: TLS 1.2-only servers now
    show `ECDH-P-256` with `offered TLS 1.2 ECDHE group`.
 
-### 2.12g — Unreleased: fixes from the www.bde.es comparison (2026-12-28)
+### 2.12g — Unreleased: fixes from a comparison with testssl.sh and SSL Labs (2026-12-28)
 
-PQC-Monitor's view of `www.bde.es` was compared with testssl.sh 3.2 and SSL Labs
-on 2026-12-28. Each difference is fixed in its own delta (3–6, after the TLS 1.2
-curve delta).
+PQC-Monitor's results for a production domain were compared with testssl.sh 3.2
+and SSL Labs on 2026-12-28. Each difference is fixed in its own delta (3–6, after
+the TLS 1.2 curve delta). Rule: live sites used for testing are never named in
+code, comments, tests, documentation or commits; describe what was observed in
+general terms.
 
-- **Groups (delta 3).** SSL Labs listed `ffdhe4096` first in the server's order;
-  `GROUPS` stopped at `ffdhe3072`. Added `ffdhe4096` (0x0102, RFC 7919) and the
+- **Groups (delta 3).** During testing, some servers listed `ffdhe4096` first in
+  their group order; `GROUPS` stopped at `ffdhe3072`. Added `ffdhe4096` (0x0102, RFC 7919) and the
   TLS 1.3 brainpool groups `brainpoolP256r1tls13` / `P384r1tls13` /
   `P512r1tls13` (0x001F–0x0021, RFC 8734; TLS 1.2 uses 0x001A–0x001C). 19 probes
   per domain instead of 15 (§8.3a). The CBOM maps them to the same curve
@@ -1039,10 +1041,11 @@ curve delta).
   probed. `tests/test_group_enum_openssl35.py` runs OpenSSL 3.5 servers whose
   group list is set through `OPENSSL_CONF` (skipped on OpenSSL < 3.5).
 
-- **HSTS (delta 4).** Some sites might answer `HEAD /` with 301 to another location and no
-  `Strict-Transport-Security`; then another location sends `max-age=31536000;
-  includeSubDomains`. `https_head()` read only the first response, so the domain
-  got a false "no HSTS" finding. `net.https_head(..., follow_same_host=N)` follows
+- **HSTS (delta 4).** During testing it was observed that some sites answer
+  `HEAD /` with a redirect to a path on the same host (e.g. a language prefix)
+  that carries no `Strict-Transport-Security`, while the page it redirects to sends
+  it. `https_head()` read only the first response, so such domains got a false
+  "no HSTS" finding. `net.https_head(..., follow_same_host=N)` follows
   up to N redirects (301/302/303/307/308) that stay on `https://host:port` while no
   HSTS header has been seen, within the same overall timeout. Another host, scheme
   or port is not followed: its header would not apply to the scanned host
@@ -1058,11 +1061,23 @@ curve delta).
   between 2026-07-12 and delta 01 have `key_types` only after
   `scripts/backfill_services_assessed.py` (§8.8 #1). Tests: `tests/test_key_column.py`.
 
-- **PQC offered but not selected (delta 6).** `www.bde.es` offers
-  `X25519MLKEM768`, but its order is ffdhe4096, ffdhe3072, ffdhe2048, secp384r1,
-  secp256r1, X25519MLKEM768, x25519: every SSL Labs client simulation, Chrome 131
-  included, negotiates secp384r1. PQC-Monitor graded it "PQC: yes" (95) because it
-  grades on *offered* groups (§2.11), which stays the basis for `has_pqc`.
+- **PQC offered but not selected (delta 6).** During testing, SSL Labs reported
+  for some servers a group order with FFDHE and NIST curves ahead of
+  X25519MLKEM768, and client simulations (Chrome 131 included) that negotiated
+  secp384r1. PQC-Monitor grades on *offered* groups (§2.11), which stays the basis
+  for `has_pqc`, so it could not tell whether a server that offers ML-KEM also
+  uses it with browsers. Delta 6 measures that.
+  - **Verified in production (2026-12-30): SSL Labs client simulations are not a
+    reference for PQC selection.** On a server where SSL Labs showed every
+    simulated client on secp384r1, the probe found `browser_group`
+    X25519MLKEM768 (basis `key_share`), `browser_hrr_group` secp384r1,
+    `server_group_order` true, so no finding. A real Chrome confirmed it (DevTools
+    Security panel: "TLS 1.3, X25519MLKEM768, AES_256_GCM"). `openssl s_client`
+    3.5 with `-groups X25519MLKEM768:x25519:…` negotiated X25519MLKEM768; with
+    `x25519` first (key share for x25519 only) it got X25519, not secp384r1. Such
+    servers rank secp384r1 first only when the client sends no usable key share,
+    like the one-tuple OpenSSL 3.5 case below. The simulations are not known to
+    send an ML-KEM key share: verify with a real browser or `openssl s_client`.
   - `group_enum.probe_browser_selection()` runs inside `enumerate_groups()` when a
     PQC group is offered, direct TLS only (not over STARTTLS: mail clients are not
     browsers, and mail servers rate-limit). Three connections:
@@ -1114,8 +1129,8 @@ curve delta).
     "rank ML-KEM first" step. The finding (category `pqc`, MEDIUM) is listed but
     produces no roadmap item.
   - Tests: `tests/test_pqc_selection.py` (OpenSSL 3.5 servers in child processes
-    with the order of some sites, PQC first and one tuple; a fake client-order
-    server; assessor; CBOM).
+    with a strict server order that ranks secp384r1 first, PQC first and one
+    tuple; a fake client-order server; assessor; CBOM).
   - Cost: +3 connections per domain that offers PQC.
 
 ### 2.13 — Production actions taken on the live DB (v1.10.0 session)

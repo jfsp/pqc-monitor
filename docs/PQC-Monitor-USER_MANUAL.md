@@ -38,7 +38,7 @@ tool:
 | Guideline ID | Standard | Version in tool |
 |---|---|---|
 | `nist_800_131a` | NIST IR 8547 / SP 800-131A | IR 8547 final (2026-10); SP 800-131A r3 draft |
-| `bsi_tr02102` | BSI TR-02102-1 | 2026-01 |
+| `bsi_tr02102` | BSI TR-02102-1 and TR-02102-2 | 2026-01 |
 | `ccn_stic_221` | CCN-STIC-221 | 3.0 (2026-11) |
 | `anssi_pg_083` | ANSSI-PG-083 | 3.00 (2026-03) |
 

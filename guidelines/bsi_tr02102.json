@@ -5,7 +5,7 @@
   "published": "2026-01",
   "source": "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf",
   "description": "BSI Technical Guideline - Cryptographic Mechanisms: Recommendations and Key Lengths",
-  "notes": "RSA/DH at least 3000 bits. Classical key agreement on its own only until the end of 2031 (end of 2030 for very high protection needs); classical signatures until the end of 2035. BSI update of 2026-12-18, interim measure where a direct switch to PQC is not possible: replace 256-bit curves with curves of at least 384 bits as soon as possible. Next edition expected in early 2027.",
+  "notes": "RSA/DH at least 3000 bits. Classical key agreement on its own only until the end of 2031 (end of 2030 for very high protection needs); classical signatures until the end of 2035. TLS suites from TR-02102-2 2026-01, Tables 3 and 13: recommended = AEAD with ECDHE; acceptable = AEAD with DHE (only until the end of 2029). CBC suites are recommended only with Encrypt-then-MAC (RFC 7366), which the scanner does not check, so they are not listed here. ChaCha20-Poly1305 is not in its lists. RSA PKCS #1 v1.5 signatures were recommended only until 2025. BSI update of 2026-12-18, interim measure where a direct switch to PQC is not possible: replace 256-bit curves with curves of at least 384 bits as soon as possible. Next edition expected in early 2027.",
 
   "tls_versions": {
     "TLSv1.3": {"status": "recommended", "score": 100},
@@ -20,18 +20,21 @@
     "recommended": [
       "TLS_AES_256_GCM_SHA384",
       "TLS_AES_128_GCM_SHA256",
-      "TLS_CHACHA20_POLY1305_SHA256",
-      "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
-      "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+      "TLS_AES_128_CCM_SHA256",
       "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+      "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
+      "TLS_ECDHE_ECDSA_WITH_AES_128_CCM",
+      "TLS_ECDHE_ECDSA_WITH_AES_256_CCM",
       "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
-      "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256",
-      "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256"
+      "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
     ],
     "acceptable": [
-      "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+      "TLS_DHE_DSS_WITH_AES_128_GCM_SHA256",
+      "TLS_DHE_DSS_WITH_AES_256_GCM_SHA384",
       "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
-      "TLS_DHE_DSS_WITH_AES_256_GCM_SHA384"
+      "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+      "TLS_DHE_RSA_WITH_AES_128_CCM",
+      "TLS_DHE_RSA_WITH_AES_256_CCM"
     ],
     "deprecated": [
       "TLS_RSA_WITH_AES_256_GCM_SHA384",

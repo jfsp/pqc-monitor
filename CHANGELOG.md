@@ -34,6 +34,10 @@ domains are reassessed: read *Upgrade notes*.
   CBC suites are not in the authorised list.
 - **BSI TR-02102-1**: the 3000-bit RSA minimum is now applied (high finding for
   RSA-2048). The file said "mandatory from 2026", but nothing read that field.
+- **BSI TLS suites** now follow TR-02102-2 2026-01. ChaCha20-Poly1305 was listed as
+  recommended, but BSI does not list it: it scores as an unlisted suite, with no finding.
+  AES-CCM is added. CBC suites stay unlisted: BSI recommends them only with
+  Encrypt-then-MAC, which the scanner does not check.
 - **"Ready" needs post-quantum key exchange.** Without it the score is capped at 75, the
   top of Moderate. A server with strong classical crypto only could reach 78.
 - A finding raised by several guidelines names all of them, not only the first.

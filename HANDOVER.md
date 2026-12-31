@@ -1183,7 +1183,7 @@ Rules updated from the primary documents in the Project, and France added.
 | File | Now based on | Effect on findings |
 |---|---|---|
 | `nist_800_131a.json` | IR 8547 final (Oct 2026); SP 800-131A Rev. 2 final, Rev. 3 still a draft | Dates only: all classical public-key deprecated after 2030, disallowed after 2035 |
-| `bsi_tr02102.json` | TR-02102-1 2026-01; update of 2026-12-18 | RSA-2048 high (was medium); ECDSA below 384 bits medium |
+| `bsi_tr02102.json` | TR-02102-1 and TR-02102-2 2026-01; update of 2026-12-18 | RSA-2048 high (was medium); ECDSA below 384 bits medium |
 | `ccn_stic_221.json` | v3.0 (Nov 2026); CCN-STIC-807 §6 | RSA-2048 high (was medium); TLS 1.2 suites acceptable (H) instead of recommended |
 | `anssi_pg_083.json` (new) | PG-083 v3.00; notice of 2026-12-18; SDE-NT-35 v1.2 for TLS | RSA-2048 medium; ECDSA below 384 bits medium |
 
@@ -1234,10 +1234,19 @@ TLS 1.2 servers lose 1 to 3 points. Trends show a step on the day of the reasses
 - P-256 CA keys: done, see §2.12j.
 - NIST announced a shorter timeline on 2026-12-03 (no date). BSI TR-02102 is due early
   2027, and ANSSI will revise its guides.
-- The BSI suite list was not checked against TR-02102-2 (the PDF could not be read in this
-  session). ChaCha20-Poly1305 may not be in it.
-- Offered groups are not graded per guideline: ffdhe2048 and MLKEM512 are not authorised by
-  CCN; ANSSI accepts X25519MLKEM768 and SecP256r1MLKEM768 only transitionally.
+- BSI has recommended RSA PKCS #1 v1.5 signatures only until 2025 (TR-02102-2, Tables 7
+  and 12). There is no finding for it: nearly every public RSA certificate uses them, and
+  the site owner cannot choose the CA's padding.
+- Offered groups are not graded per guideline: BSI lists neither x25519 nor ffdhe2048
+  (TR-02102-2, Table 10); ffdhe2048 and MLKEM512 are not authorised by CCN; ANSSI accepts
+  X25519MLKEM768 and SecP256r1MLKEM768 only transitionally.
+- BSI suites come from TR-02102-2 2026-01, Tables 3 and 13. Its CBC suites need
+  Encrypt-then-MAC, which is not scanned, so they are left out of the JSON on purpose.
+  Effect: negotiated ChaCha20-Poly1305 loses 7 to 8 points in the cipher component, about
+  1 to 2 in the domain score. No finding changes.
+- `nist_800_131a.json` still lists ChaCha20-Poly1305 as recommended. SP 800-52
+  Rev. 2, §3.3.1, allows only NIST-approved algorithms and its TLS 1.3 list (§3.3.1.2) has
+  only AES suites. Not changed yet: it also lowers scores.
 - A server that offers only draft Kyber groups still counts as PQC, so it is not capped.
 - `guidelines/` is not a restart trigger in `deploy.sh`: after a JSON-only change, restart
   both services by hand.
@@ -1523,7 +1532,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW v1.13.0)
-├── tests/                  # 876 tests (839 at v1.13.0 + 37 since);
+├── tests/                  # 877 tests (839 at v1.13.0 + 38 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -2744,7 +2753,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **876 tests** (839 at v1.13.0 + 37 added since). All pass
+Current suite: **877 tests** (839 at v1.13.0 + 38 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

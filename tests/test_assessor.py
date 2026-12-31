@@ -452,6 +452,15 @@ class TestGuidelineJSON(unittest.TestCase):
             suites = [s for v in self._load(name)["cipher_suites"].values() for s in v]
             self.assertEqual(len(suites), len(set(suites)), name)
 
+    def test_bsi_suites_follow_tr02102_2(self):
+        c = self._load("bsi_tr02102")["cipher_suites"]
+        self.assertEqual((len(c["recommended"]), len(c["acceptable"])), (9, 6))
+        listed = [s for v in c.values() for s in v]
+        self.assertFalse([s for s in listed if "CHACHA20" in s])
+        self.assertFalse([s for s in c["recommended"] + c["acceptable"] if "_CBC_" in s])
+        self.assertFalse([s for s in c["recommended"] if "_DHE_" in s])
+        self.assertIn("TLS_AES_128_CCM_SHA256", c["recommended"])
+
     def test_ccn_v3_classical_tls12_suites_are_legacy(self):
         c = self._load("ccn_stic_221")["cipher_suites"]
         self.assertEqual({s.split("_WITH_")[0] for s in c["recommended"] if "_WITH_" in s},

@@ -34,6 +34,11 @@ domains are reassessed: read *Upgrade notes*.
   CBC suites are not in the authorised list.
 - **BSI TR-02102-1**: the 3000-bit RSA minimum is now applied (high finding for
   RSA-2048). The file said "mandatory from 2026", but nothing read that field.
+- **A critical P-256 CA key finding caps the score at 50**, the top of Weak, because
+  clients reject the certificate. The earliest date is 2027-02-23.
+- **NIST TLS suites**: ChaCha20-Poly1305 removed. SP 800-52 Rev. 2 allows only suites made
+  of NIST-approved algorithms. It scores as an unlisted suite, with no finding. Findings
+  and the roadmap no longer suggest it: all four guidelines list AES-GCM.
 - **BSI TLS suites** now follow TR-02102-2 2026-01. ChaCha20-Poly1305 was listed as
   recommended, but BSI does not list it: it scores as an unlisted suite, with no finding.
   AES-CCM is added. CBC suites stay unlisted: BSI recommends them only with

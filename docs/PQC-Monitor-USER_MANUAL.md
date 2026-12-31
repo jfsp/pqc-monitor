@@ -61,6 +61,7 @@ Each assessment produces an integer score 0–100 and a level. The score is the 
 individual sub-scores produced by TLS version analysis, cipher analysis, certificate analysis,
 chain analysis, cipher-enumeration analysis and the PQC key-exchange check, clamped to 0–100.
 Without post-quantum key exchange the score is capped at 75, so the best level is Moderate.
+A critical P-256 CA key finding (§2.1) caps it at 50, so the best level is Weak.
 
 | Score | Level | Meaning |
 |---|---|---|

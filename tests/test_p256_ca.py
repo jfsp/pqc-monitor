@@ -185,6 +185,21 @@ class TestP256Consumers(unittest.TestCase):
             with mock.patch("scanner.chain_validator._today", return_value=day):
                 self.assertEqual(score(self.good) - score(self.bad), penalty)
 
+    def test_critical_finding_caps_the_level_at_weak(self):
+        scan = [{"success": True, "tls_version": "TLSv1.3", "has_pqc_kem": True,
+                 "cipher_suite": "TLS_AES_256_GCM_SHA384", "certificate": {}}]
+        private = self._analysis(_leaf("P256 CA", "p256a", sct=False),
+                                 _cert("P256 CA", "Big Root", "p256a", "p384a"))
+
+        def level(day, analysis):
+            with mock.patch("scanner.chain_validator._today", return_value=day):
+                a = CryptoAssessor().assess_domain("www.bank.example", scan,
+                                                   chain_analysis=analysis.to_dict())
+            return a.score, a.level
+        self.assertEqual(level(CA_DAY, self.bad), (50, "weak"))
+        for day, analysis in ((BEFORE, self.bad), (CA_DAY, self.good), (CA_DAY, private)):
+            self.assertEqual(level(day, analysis)[1], "ready")
+
     def _steps(self, severity, extra=()):
         f = {"severity": severity, "category": "chain", "guideline": "all",
              "message": "Certificate issued under an ECDSA P-256 CA key: P256 CA"}

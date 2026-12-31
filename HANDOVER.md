@@ -1242,11 +1242,12 @@ TLS 1.2 servers lose 1 to 3 points. Trends show a step on the day of the reasses
   X25519MLKEM768 and SecP256r1MLKEM768 only transitionally.
 - BSI suites come from TR-02102-2 2026-01, Tables 3 and 13. Its CBC suites need
   Encrypt-then-MAC, which is not scanned, so they are left out of the JSON on purpose.
-  Effect: negotiated ChaCha20-Poly1305 loses 7 to 8 points in the cipher component, about
-  1 to 2 in the domain score. No finding changes.
-- `nist_800_131a.json` still lists ChaCha20-Poly1305 as recommended. SP 800-52
-  Rev. 2, §3.3.1, allows only NIST-approved algorithms and its TLS 1.3 list (§3.3.1.2) has
-  only AES suites. Not changed yet: it also lowers scores.
+- ChaCha20-Poly1305 is now listed only by CCN and ANSSI. NIST SP 800-52 Rev. 2,
+  §3.3.1, allows only NIST-approved algorithms and never mentions it. Effect with BSI and
+  NIST together: the cipher component falls by 15, the domain score by 2 to 3 with all six
+  components (5 with three). No finding changes.
+- SP 800-52 Rev. 2 also lists AES-CCM suites, which `nist_800_131a.json` does not have.
+  NIST is revising it.
 - A server that offers only draft Kyber groups still counts as PQC, so it is not capped.
 - `guidelines/` is not a restart trigger in `deploy.sh`: after a JSON-only change, restart
   both services by hand.
@@ -1307,9 +1308,10 @@ reassessment. The other two checks need a rescan (monthly schedule).
 - Clients may build another path than the one sent (cross-signed CAs), so a P-256 key
   above the issuing CA can be avoidable. A P-256 *issuing* CA is not.
 - STARTTLS-only hosts have no chain analysis, so mail-only servers are not covered.
-- The finding does not force the level: a site can be critical here and still `moderate`.
+- A critical finding caps the score at `MAX_SCORE_P256_CA_DISTRUSTED` = 50, the top of
+  `weak`: clients reject the certificate. High and low findings do not cap it.
 
-Tests: `tests/test_p256_ca.py` (17, with generated certificates).
+Tests: `tests/test_p256_ca.py` (18, with generated certificates).
 
 ### 2.13 — Production actions taken on the live DB (v1.10.0 session)
 
@@ -1532,7 +1534,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW v1.13.0)
-├── tests/                  # 877 tests (839 at v1.13.0 + 38 since);
+├── tests/                  # 879 tests (839 at v1.13.0 + 40 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -2753,7 +2755,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **877 tests** (839 at v1.13.0 + 38 added since). All pass
+Current suite: **879 tests** (839 at v1.13.0 + 40 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

@@ -46,6 +46,10 @@ SCORE_PQC_NOT_SELECTED = 60
 # Classical crypto alone, however strong, is not "ready".
 MAX_SCORE_WITHOUT_PQC = 75
 
+# Highest score once the certificate's P-256 CA key is no longer trusted: the top
+# of "weak". Clients reject the certificate, whatever the rest of the setup.
+MAX_SCORE_P256_CA_DISTRUSTED = 50
+
 
 def score_to_level(score: int) -> str:
     if score <= 25:   return LEVEL_CRITICAL
@@ -371,6 +375,9 @@ class CryptoAssessor:
         assessment.score = max(0, min(100, assessment.score))
         if not assessment.has_pqc:
             assessment.score = min(assessment.score, MAX_SCORE_WITHOUT_PQC)
+        p256 = p256_ca_finding((chain_analysis or {}).get("certs"))
+        if p256 and p256["severity"] == "critical":
+            assessment.score = min(assessment.score, MAX_SCORE_P256_CA_DISTRUSTED)
         assessment.level = score_to_level(assessment.score)
 
         return assessment
@@ -433,7 +440,7 @@ class CryptoAssessor:
                     category="cipher",
                     message=f"Deprecated cipher suite: {cipher}",
                     guideline=gid,
-                    recommendation="Upgrade to AEAD cipher suites (AES-GCM, ChaCha20-Poly1305)"
+                    recommendation="Upgrade to AEAD cipher suites (AES-GCM)"
                 ))
             elif any(c.upper() == cipher_upper for c in cipher_rules.get("disallowed", [])):
                 scores.append(0)

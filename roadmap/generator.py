@@ -297,7 +297,7 @@ def _findings_to_items(domain: str, findings: list,
                 f"Disable: {', '.join(broken_ciphers[:4]) or 'RC4, NULL, EXPORT, 3DES ciphers'}. "
                 "These are cryptographically broken and expose sessions to passive decryption "
                 "or active attack. Configure server to offer only AEAD suites "
-                "(AES-GCM, ChaCha20-Poly1305)."
+                "(AES-GCM)."
             ),
             effort=EFFORT_LOW,
             priority=1,
@@ -305,7 +305,7 @@ def _findings_to_items(domain: str, findings: list,
             target_date=today + timedelta(days=14),
             guideline_refs=["NIST SP 800-131A", "BSI TR-02102-1"],
             current_state=f"Broken ciphers accepted: {', '.join(broken_ciphers[:3]) or 'present'}",
-            target_state="AEAD-only cipher suites (AES-256-GCM, ChaCha20-Poly1305)",
+            target_state="AEAD-only cipher suites (AES-GCM)",
         ))
 
     # SHA-1 / MD5 signed certificate
@@ -446,7 +446,7 @@ def _findings_to_items(domain: str, findings: list,
                 "Remove all static RSA key-exchange cipher suites. Configure server to "
                 "require ephemeral key exchange (ECDHE preferred, DHE acceptable). "
                 "Recommended TLS 1.2 cipher list: ECDHE-ECDSA-AES256-GCM-SHA384, "
-                "ECDHE-RSA-AES256-GCM-SHA384, ECDHE-ECDSA-CHACHA20-POLY1305. "
+                "ECDHE-RSA-AES256-GCM-SHA384, ECDHE-ECDSA-AES128-GCM-SHA256. "
                 "This ensures all sessions have forward secrecy."
             ),
             effort=EFFORT_LOW,

@@ -461,6 +461,10 @@ class TestGuidelineJSON(unittest.TestCase):
         self.assertFalse([s for s in c["recommended"] if "_DHE_" in s])
         self.assertIn("TLS_AES_128_CCM_SHA256", c["recommended"])
 
+    def test_nist_lists_no_chacha20(self):
+        suites = self._load("nist_800_131a")["cipher_suites"]
+        self.assertFalse([s for v in suites.values() for s in v if "CHACHA20" in s])
+
     def test_ccn_v3_classical_tls12_suites_are_legacy(self):
         c = self._load("ccn_stic_221")["cipher_suites"]
         self.assertEqual({s.split("_WITH_")[0] for s in c["recommended"] if "_WITH_" in s},

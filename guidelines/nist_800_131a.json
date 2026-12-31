@@ -5,7 +5,7 @@
   "published": "2026-10",
   "source": "https://doi.org/10.6028/NIST.IR.8547",
   "description": "NIST transition to post-quantum standards (IR 8547) and to stronger algorithms and key lengths (SP 800-131A)",
-  "notes": "IR 8547 (final): every quantum-vulnerable signature and key-establishment scheme (RSA, ECDSA, EdDSA, DH, ECDH), at any key size, is deprecated after 2030 and disallowed after 2035. NIST announced on 2026-12-03 a revised, more aggressive timeline, not yet published. SP 800-131A Rev. 2 (2019) is the final edition in force; Rev. 3 is still a draft (SHA-1 and 224-bit hashes retired by the end of 2030, DSA disallowed for signing).",
+  "notes": "IR 8547 (final): every quantum-vulnerable signature and key-establishment scheme (RSA, ECDSA, EdDSA, DH, ECDH), at any key size, is deprecated after 2030 and disallowed after 2035. NIST announced on 2026-12-03 a revised, more aggressive timeline, not yet published. SP 800-131A Rev. 2 (2019) is the final edition in force; Rev. 3 is still a draft (SHA-1 and 224-bit hashes retired by the end of 2030, DSA disallowed for signing). ChaCha20-Poly1305 is not listed: SP 800-52 Rev. 2, section 3.3.1, allows only NIST-approved algorithms.",
 
   "tls_versions": {
     "TLSv1.3": {"status": "recommended", "score": 100},
@@ -20,13 +20,10 @@
     "recommended": [
       "TLS_AES_256_GCM_SHA384",
       "TLS_AES_128_GCM_SHA256",
-      "TLS_CHACHA20_POLY1305_SHA256",
       "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
       "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
       "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
-      "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
-      "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
-      "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256"
+      "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"
     ],
     "acceptable": [
       "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",

@@ -91,6 +91,7 @@ ML_KEM_OID_NAMES: dict[str, str] = {
 # Public-key algorithm OIDs named when the key itself cannot be loaded.
 _KEY_OID_NAMES: dict[str, str] = {
     "1.2.840.113549.1.1.1": "RSA",
+    "1.2.840.10040.4.1":    "DSA",
     "1.2.840.10045.2.1":    "ECDSA",
     "1.3.101.112":          "Ed25519",
     "1.3.101.113":          "Ed448",

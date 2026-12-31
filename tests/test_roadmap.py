@@ -188,6 +188,25 @@ class TestCertificateKeySteps(unittest.TestCase):
         self.assertEqual(self._steps(self.RSA, self.ECDSA), {"RSA", "ECDSA"})
         self.assertEqual(self._steps(), set())
 
+    def test_dsa_and_ed25519_steps(self):
+        def actions(severity, message):
+            items = generate_domain_roadmap(_assessment(
+                findings=[_finding(severity, "key_size", message)])).items
+            return [i["action"] for i in items if i["category"] == "key_size"]
+        self.assertEqual(actions("critical", "Disallowed certificate key type: DSA"),
+                         ["Replace disallowed certificate key (RSA < 2048 bits or DSA)"])
+        self.assertEqual(actions("medium", "Deprecated certificate key type: Ed25519"),
+                         ["Reissue ECDSA certificate with P-384 or larger"])
+
+    def test_small_curve_step_is_due_by_the_nist_date(self):
+        for today, due in ((date(2026, 12, 31), "2027-08-28"),
+                           (date(2027, 9, 1), "2027-12-31"),
+                           (date(2028, 3, 1), "2028-03-01")):
+            with mock.patch("roadmap.generator._today", return_value=today):
+                items = generate_domain_roadmap(_assessment(findings=[self.ECDSA])).items
+            self.assertEqual([i["target_date"] for i in items
+                              if i["category"] == "key_size"], [due])
+
     def test_no_step_recommends_p256(self):
         items = generate_domain_roadmap(_assessment(findings=[self.RSA, self.ECDSA])).items
         self.assertFalse([i["action"] for i in items if "P-256" in str(i["target_state"])])

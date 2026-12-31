@@ -25,13 +25,14 @@ Phase 2 – Classical Hardening     (6 → 18 months)
   migration makes sense: TLS 1.3 only, ECDHE/AEAD-only ciphers,
   RSA ≥ 3072 or ECDSA P-384+, SHA-256+ hashes, HSTS, CAA.
   Basis: BSI TR-02102-1 and CCN-STIC-221 v3.0 set RSA/DH ≥ 3000
-  bits; BSI and ANSSI (2026-12-18) advise curves ≥ 384 bits.
+  bits; BSI and ANSSI (2026-12-18) advise curves ≥ 384 bits, and
+  NIST (2026-12-30) disallows smaller ones after 2027.
 
 Phase 3 – PQC Transition           (12 → 48 months)
   Deploy hybrid PQC key exchange first, then PQC signatures.
   Basis: EU roadmap (high risk by the end of 2030, medium risk by 2035)
-  and NIST IR 8547 (classical public-key deprecated after 2030,
-  disallowed after 2035). ENS category ALTA systems may use
+  and NIST timelines of 2026-12-30 (RSA and curves ≥ 384 bits
+  deprecated after 2028, disallowed after 2032). ENS category ALTA systems may use
   classical-only key exchange until 2027-12-31 (CCN-STIC-807 §6).
 
 Effort scale
@@ -78,14 +79,14 @@ PHASE_DESCRIPTIONS = {
     PHASE_2: (
         "Reach best-practice classical posture. Required foundation before PQC "
         "migration can proceed. BSI TR-02102-1 and CCN-STIC-221 set RSA/DH ≥ 3000 "
-        "bits; BSI and ANSSI advise elliptic curves of at least 384 bits."
+        "bits; NIST, BSI and ANSSI advise elliptic curves of at least 384 bits."
     ),
     PHASE_3: (
         "Deploy post-quantum cryptography. NIST FIPS 203 (ML-KEM), FIPS 204 "
         "(ML-DSA), and FIPS 205 (SLH-DSA) are the target algorithms. "
         "The EU roadmap asks for high-risk systems by the end of 2030 and medium-risk "
-        "ones by 2035; NIST IR 8547 deprecates classical public-key cryptography after "
-        "2030 and disallows it after 2035."
+        "ones by 2035; NIST (2026-12-30) deprecates RSA and elliptic curves of 384 bits "
+        "or more after 2028 and plans to disallow them after 2032."
     ),
 }
 
@@ -95,6 +96,7 @@ PHASE_DESCRIPTIONS = {
 PHASE_2_START_DAYS = 180                               # Phase 2 = 6 → 18 months
 PHASE_3_DEADLINE = date(2030, 12, 31)                  # EU roadmap: high-risk systems
 HYBRID_KEX_TARGET = date(2027, 12, 31)                 # CCN-STIC-807 §6 (ENS category ALTA)
+SMALL_CURVE_DEADLINE = date(2027, 12, 31)              # NIST: curves below 384 bits
 
 
 def _today() -> date:
@@ -348,22 +350,22 @@ def _findings_to_items(domain: str, findings: list,
             target_state="Valid certificate with ≥ 30 days to expiry",
         ))
 
-    # Small RSA key (< 2048)
+    # Small RSA key (< 2048) or DSA key
     if finding_sevs.get("key_size") == "critical":
         _add(_item(
             domain, PHASE_1, "key_size",
-            action="Replace under-strength RSA key (< 2048 bits)",
+            action="Replace disallowed certificate key (RSA < 2048 bits or DSA)",
             detail=(
-                "Key size below the absolute minimum. Generate a new 3072-bit RSA key "
-                "(or ECDSA P-384) and reissue the certificate. RSA < 2048 is "
-                "disallowed by NIST, BSI, CCN and ANSSI. Requires coordination with your CA."
+                "Generate a new 3072-bit RSA key (or ECDSA P-384) and reissue the "
+                "certificate. RSA < 2048 is disallowed by NIST, BSI, CCN and ANSSI, and "
+                "NIST disallows DSA signatures. Requires coordination with your CA."
             ),
             effort=EFFORT_LOW,
             priority=2,
             depends_on=[],
             target_date=today + timedelta(days=14),
             guideline_refs=["NIST SP 800-131A", "BSI TR-02102-1"],
-            current_state="RSA key < 2048 bits",
+            current_state="RSA key < 2048 bits or DSA key",
             target_state="RSA ≥ 3072 bits or ECDSA P-384",
         ))
 
@@ -460,9 +462,10 @@ def _findings_to_items(domain: str, findings: list,
 
     # Upgrade RSA key to 3072+ / ECDSA key to P-384+
     key_findings = finding_cats.get("key_size", [])
-    ecdsa_weak = [f for f in key_findings if "ECDSA" in f.get("message", "")]
+    ec_weak = [f for f in key_findings
+               if any(t in f.get("message", "") for t in ("ECDSA", "Ed25519"))]
     if finding_sevs.get("key_size") in ("high", "medium") and \
-            len(key_findings) > len(ecdsa_weak):
+            len(key_findings) > len(ec_weak):
         _add(_item(
             domain, PHASE_2, "key_size",
             action="Upgrade RSA certificate key to ≥ 3072 bits",
@@ -482,23 +485,26 @@ def _findings_to_items(domain: str, findings: list,
             target_state="RSA-3072 or ECDSA P-384",
         ))
 
-    if ecdsa_weak:
+    if ec_weak:
         _add(_item(
             domain, PHASE_2, "key_size",
             action="Reissue ECDSA certificate with P-384 or larger",
             detail=(
-                "BSI and ANSSI (2026-12-18) advise replacing 256-bit elliptic curves "
-                "with curves of at least 384 bits as soon as possible, as an interim "
-                "measure until post-quantum certificates are available. RSA-3072 or "
+                "NIST deprecates P-256 and Ed25519 and disallows them for new signatures "
+                "after 2027-12-31. BSI and ANSSI (2026-12-18) advise curves of at least "
+                "384 bits as soon as possible, as an interim measure until post-quantum "
+                "certificates are available. RSA-3072 or "
                 "larger is an alternative. This must not delay hybrid key exchange. "
                 "Ask your CA which issuing hierarchy it will use."
             ),
             effort=EFFORT_LOW,
             priority=5,
             depends_on=[],
-            target_date=phase2_start + timedelta(days=60),
-            guideline_refs=["BSI update 2026-12-18", "ANSSI notice 2026-12-18"],
-            current_state="ECDSA key below 384 bits",
+            target_date=max(today, min(phase2_start + timedelta(days=60),
+                                       SMALL_CURVE_DEADLINE)),
+            guideline_refs=["NIST transition timelines 2026-12-30", "BSI update 2026-12-18",
+                            "ANSSI notice 2026-12-18"],
+            current_state="Elliptic-curve key below 384 bits",
             target_state="ECDSA P-384 or RSA-3072 or larger",
         ))
 
@@ -585,7 +591,7 @@ def _findings_to_items(domain: str, findings: list,
         priority=7,
         depends_on=["tls_version", "cipher"],
         target_date=date(2027, 6, 30),
-        guideline_refs=["NIST IR 8547", "NIST FIPS 203", "RFC 10024"],
+        guideline_refs=["NIST transition timelines 2026-12-30", "NIST FIPS 203", "RFC 10024"],
         current_state="TLS library without PQC support",
         target_state="OpenSSL 3.5+ or BoringSSL with ML-KEM support",
     ))
@@ -633,7 +639,7 @@ def _findings_to_items(domain: str, findings: list,
         priority=9,
         depends_on=["pqc"],
         target_date=date(2029, 1, 1),
-        guideline_refs=["NIST FIPS 204 (ML-DSA)", "NIST IR 8547"],
+        guideline_refs=["NIST FIPS 204 (ML-DSA)", "NIST transition timelines 2026-12-30"],
         current_state="Classical RSA/ECDSA certificate",
         target_state="ML-DSA or hybrid (classical + ML-DSA) certificate",
     ))
@@ -655,7 +661,7 @@ def _findings_to_items(domain: str, findings: list,
         priority=10,
         depends_on=["pqc"],
         target_date=date(2028, 12, 31),
-        guideline_refs=["NIST IR 8547", "EU PQC roadmap"],
+        guideline_refs=["NIST transition timelines 2026-12-30", "EU PQC roadmap"],
         current_state="Application crypto not assessed",
         target_state="All application crypto inventoried and PQC migration planned",
     ))
@@ -676,7 +682,7 @@ def _findings_to_items(domain: str, findings: list,
             priority=8,
             depends_on=[],
             target_date=HYBRID_KEX_TARGET,
-            guideline_refs=["NIST IR 8547"],
+            guideline_refs=["NIST transition timelines 2026-12-30"],
             current_state=f"TLS terminated by {cdn_name}; origin crypto opaque",
             target_state=f"{cdn_name} PQC enabled + origin TLS independently hardened",
         ))

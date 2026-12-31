@@ -342,7 +342,7 @@ class CryptoAssessor:
                 guideline="all",
                 recommendation="Enable hybrid ML-KEM key exchange (RFC 10024, FIPS 203) as "
                                "soon as possible and plan ML-DSA (FIPS 204) certificates. "
-                               "Until then prefer P-384 to 256-bit curves (BSI, ANSSI)"
+                               "Until then prefer P-384 to 256-bit curves (NIST, BSI, ANSSI)"
             ))
 
         # Certificate expiry warning
@@ -538,6 +538,20 @@ class CryptoAssessor:
                     ))
                 else:
                     scores.append(85)
+
+            # Key types judged whatever their size (DSA, Ed25519)
+            elif key_rules.get(key_type, {}).get("status"):
+                disallowed = key_rules[key_type]["status"] == "disallowed"
+                scores.append(0 if disallowed else 60)
+                findings.append(Finding(
+                    severity="critical" if disallowed else "medium",
+                    category="key_size",
+                    message=f"{'Disallowed' if disallowed else 'Deprecated'} "
+                            f"certificate key type: {cert['key_type']}",
+                    guideline=gid,
+                    recommendation="Reissue with ECDSA P-384 or RSA-3072 or larger, "
+                                   "until post-quantum certificates are available"
+                ))
 
             # Hash algorithm check
             if hash_alg:

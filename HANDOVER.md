@@ -26,7 +26,7 @@
 
 ## 1. Project Overview
 
-PQC-Monitor is an open-source platform for assessing the Post-Quantum Cryptography (PQC) readiness of internet-facing services within a sector or region. It performs passive TLS/certificate reconnaissance, scores each domain against regulatory guidelines (NIST IR 8547 / SP 800-131A, BSI TR-02102-1, CCN-STIC-221, ANSSI-PG-083), tracks migration progress over time, and generates actionable migration roadmaps.
+PQC-Monitor is an open-source platform for assessing the Post-Quantum Cryptography (PQC) readiness of internet-facing services within a sector or region. It performs passive TLS/certificate reconnaissance, scores each domain against regulatory guidelines (NIST transition timelines (2026-12-30), BSI TR-02102-1, CCN-STIC-221, ANSSI-PG-083), tracks migration progress over time, and generates actionable migration roadmaps.
 
 **Technology stack:**
 Python 3.10+ · Flask 3.x · SQLite (WAL mode) · Gunicorn (production) · Werkzeug password hashing · dnspython · Chart.js (dashboard) · Jinja2 templates. The scheduler is a DB-driven ticker thread since v1.12.0 (APScheduler was dropped from `requirements.txt` in v1.13.0).
@@ -1182,7 +1182,7 @@ Rules updated from the primary documents in the Project, and France added.
 
 | File | Now based on | Effect on findings |
 |---|---|---|
-| `nist_800_131a.json` | IR 8547 final (Oct 2026); SP 800-131A Rev. 2 final, Rev. 3 still a draft | Dates only: all classical public-key deprecated after 2030, disallowed after 2035 |
+| `nist_800_131a.json` | Transition timelines of 2026-12-30, which supersede the dates of IR 8547 and SP 800-131A | ECDSA below 384 bits and Ed25519 medium; DSA critical; SHA-1 disallowed |
 | `bsi_tr02102.json` | TR-02102-1 and TR-02102-2 2026-01; update of 2026-12-18 | RSA-2048 high (was medium); ECDSA below 384 bits medium |
 | `ccn_stic_221.json` | v3.0 (Nov 2026); CCN-STIC-807 §6 | RSA-2048 high (was medium); TLS 1.2 suites acceptable (H) instead of recommended |
 | `anssi_pg_083.json` (new) | PG-083 v3.00; notice of 2026-12-18; SDE-NT-35 v1.2 for TLS | RSA-2048 medium; ECDSA below 384 bits medium |
@@ -1200,8 +1200,9 @@ change: `config.yaml` and `assessments.guidelines_used` refer to them.
 - `community_report.py` and `grLevel()` treated 75 as Ready; now Moderate.
 - `roadmap/generator.py`: separate step for ECDSA; `HYBRID_KEX_TARGET` = 2027-12-31.
 - Keys the assessor reads: `tls_versions`, `cipher_suites`, `hash_functions`, RSA
-  (`minimum_acceptable`, `recommended`, `disallowed_below`) and ECDSA (`minimum_bits`,
-  `recommended_bits`). The rest (`DH`, `pqc_algorithms`, curves, `notes`) is reference only.
+  (`minimum_acceptable`, `recommended`, `disallowed_below`), ECDSA (`minimum_bits`,
+  `recommended_bits`), and `status` of any other key type (`DSA`, `ED25519`, upper case):
+  `disallowed` is critical, any other value medium. The rest (`DH`, `pqc_algorithms`, curves, `notes`) is reference only.
 
 **Score impact** (synthetic, TLS 1.3 with a clean chain):
 
@@ -1210,7 +1211,7 @@ change: `config.yaml` and `assessments.guidelines_used` refer to them.
 | RSA-2048, classical | 74 moderate | 72 moderate |
 | RSA-2048, PQC | 85 ready | 83 ready |
 | RSA-3072 or larger, or ECDSA, classical | 77 **ready** | 75 **moderate** |
-| ECDSA P-256, PQC | 88 ready | 87 ready |
+| ECDSA P-256, PQC | 88 ready | 86–87 ready |
 | RSA-3072 or larger, or ECDSA P-384, PQC | 87–88 ready | unchanged |
 
 TLS 1.2 servers lose 1 to 3 points. Trends show a step on the day of the reassessment.
@@ -1232,8 +1233,14 @@ TLS 1.2 servers lose 1 to 3 points. Trends show a step on the day of the reasses
 
 **Open**
 - P-256 CA keys: done, see §2.12j.
-- NIST announced a shorter timeline on 2026-12-03 (no date). BSI TR-02102 is due early
-  2027, and ANSSI will revise its guides.
+- **On 2028-01-01** set `ECDSA.minimum_bits` to 384 and `ED25519.status` to `disallowed`
+  in `nist_800_131a.json`: NIST disallows them from that day. On 2029-01-01 RSA and P-384
+  become deprecated. No date logic in the code, because NIST says the dates may move.
+- NIST does not name X25519MLKEM768. A disallowed scheme can stay as one input of a hybrid
+  if another input is approved (ML-KEM), so the advice to enable it stands.
+- NIST lists RSAES-PKCS1-v1_5 key transport (`TLS_RSA_*` suites) as disallowed; the JSON
+  says deprecated. Left for later: it would add a critical finding for those servers.
+- BSI TR-02102 is due early 2027, and ANSSI will revise its guides.
 - BSI has recommended RSA PKCS #1 v1.5 signatures only until 2025 (TR-02102-2, Tables 7
   and 12). There is no finding for it: nearly every public RSA certificate uses them, and
   the site owner cannot choose the CA's padding.
@@ -1534,7 +1541,7 @@ pqc-monitor/
 ├── docker-compose.yml      # Compose stack for local runs
 ├── requirements.txt
 ├── requirements-dev.txt    # test-only: cyclonedx-python-lib (CBOM schema checks) (NEW v1.13.0)
-├── tests/                  # 879 tests (839 at v1.13.0 + 40 since);
+├── tests/                  # 882 tests (839 at v1.13.0 + 43 since);
 │                           #   (all passing)
 └── config/
     └── config.yaml.example
@@ -2755,7 +2762,7 @@ card shows the latest counts with a drill-down to the text report.
 
 ## Appendix A — Running the Test Suite
 
-Current suite: **879 tests** (839 at v1.13.0 + 40 added since). All pass
+Current suite: **882 tests** (839 at v1.13.0 + 43 added since). All pass
 (the two date-dependent `test_trends.TestTrendsAPI` tests were made relative to
 the clock in delta 02). `test_cbom.py` validates
 against the CycloneDX schemas only when `pip install -r requirements-dev.txt`

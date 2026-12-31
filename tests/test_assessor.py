@@ -250,7 +250,7 @@ class TestCryptoAssessor(unittest.TestCase):
 
 
 class TestNationalRules(unittest.TestCase):
-    """Rules of the December 2026 update (NIST IR 8547, CCN-STIC-221 v3.0,
+    """Rules of the December 2026 update (NIST timelines of 2026-12-30, CCN-STIC-221 v3.0,
     ANSSI-PG-083, BSI update of 2026-12-18)."""
 
     def setUp(self):
@@ -271,7 +271,7 @@ class TestNationalRules(unittest.TestCase):
         self.assertIn("anssi_pg_083", DEFAULT_GUIDELINES)
 
     def test_rsa_2048(self):
-        # BSI, CCN: below the minimum. NIST, ANSSI: allowed until 2030.
+        # BSI, CCN: below the minimum. NIST, ANSSI: still allowed.
         self.assertEqual(self._key_findings(key_size=2048), {
             "high":   {"bsi_tr02102", "ccn_stic_221"},
             "medium": {"nist_800_131a", "anssi_pg_083"}})
@@ -279,16 +279,24 @@ class TestNationalRules(unittest.TestCase):
     def test_rsa_3072_has_no_finding(self):
         self.assertEqual(self._key_findings(key_size=3072), {})
 
-    def test_ecdsa_p256_medium_for_bsi_and_anssi_only(self):
+    def test_ecdsa_p256_medium_except_for_ccn(self):
         self.assertEqual(self._key_findings(key_type="ECDSA", key_size=256),
-                         {"medium": {"bsi_tr02102", "anssi_pg_083"}})
+                         {"medium": {"nist_800_131a", "bsi_tr02102", "anssi_pg_083"}})
+
+    def test_key_types_judged_whatever_their_size(self):
+        for key_type, severity in (("DSA", "critical"), ("Ed25519", "medium")):
+            for size in (0, 256, 3072):
+                with self.subTest(key_type=key_type, size=size):
+                    self.assertEqual(self._key_findings(key_type=key_type, key_size=size),
+                                     {severity: {"nist_800_131a"}})
+        self.assertEqual(self._key_findings(key_type="Ed448", key_size=448), {})
 
     def test_ecdsa_p384_has_no_finding(self):
         self.assertEqual(self._key_findings(key_type="ECDSA", key_size=384), {})
 
     def test_ecdsa_p256_scores_lower_where_advised_against(self):
         for gid, lower in (("bsi_tr02102", True), ("anssi_pg_083", True),
-                           ("ccn_stic_221", False), ("nist_800_131a", False)):
+                           ("ccn_stic_221", False), ("nist_800_131a", True)):
             with self.subTest(guideline=gid):
                 p256 = self._score(gid, key_type="ECDSA", key_size=256)
                 p384 = self._score(gid, key_type="ECDSA", key_size=384)

@@ -504,7 +504,7 @@ footer {
             <button class="btn btn-outline" onclick="startReassess()">Re-Assess</button>
           </div>
           <div style="font-size:0.8rem;color:var(--muted);margin-top:0.5rem">
-            Guidelines: <span style="color:var(--text)">NIST IR 8547 / SP 800-131A, BSI TR-02102-1, CCN-STIC-221, ANSSI-PG-083</span>
+            Guidelines: <span style="color:var(--text)">NIST transition timelines, BSI TR-02102-1, CCN-STIC-221, ANSSI-PG-083</span>
           </div>
           <div id="reassess-alert" class="alert" style="margin-top:1rem"></div>
         </div>
@@ -863,13 +863,13 @@ footer {
               <td><span class="score-badge score-weak">P2</span></td>
               <td style="font-size:.78rem;color:var(--muted)">6 → 18 months</td>
               <td style="font-size:.82rem">Enable TLS 1.3, ECDHE-only, RSA ≥ 3072 or ECDSA ≥ P-384, HSTS, CAA records</td>
-              <td style="font-size:.75rem;color:var(--muted)">BSI, CCN: RSA ≥ 3000 bits. BSI, ANSSI (Dec 2026): curves ≥ 384 bits</td>
+              <td style="font-size:.75rem;color:var(--muted)">BSI, CCN: RSA ≥ 3000 bits. NIST, BSI, ANSSI (Dec 2026): curves ≥ 384 bits; smaller disallowed by NIST after 2027</td>
             </tr>
             <tr>
               <td><span class="score-badge score-moderate">P3</span></td>
               <td style="font-size:.78rem;color:var(--muted)">12 → 48 months</td>
               <td style="font-size:.82rem">Deploy ML-KEM hybrid key exchange, plan ML-DSA cert migration, audit app-level crypto</td>
-              <td style="font-size:.75rem;color:var(--muted)">EU roadmap: high risk by end 2030, medium by 2035. NIST IR 8547: classical deprecated after 2030, disallowed after 2035. ENS category ALTA: classical-only until end 2027</td>
+              <td style="font-size:.75rem;color:var(--muted)">EU roadmap: high risk by end 2030, medium by 2035. NIST: RSA and curves ≥ 384 bits deprecated after 2028, disallowed after 2032 (planned). ENS category ALTA: classical-only until end 2027</td>
             </tr>
           </tbody>
         </table>
@@ -993,7 +993,7 @@ footer {
         <table class="domain-table">
           <thead><tr><th>ID</th><th>Name</th><th>Version</th><th>Published</th><th>Source</th></tr></thead>
           <tbody>
-            <tr><td><code>nist_800_131a</code></td><td>NIST IR 8547 / SP 800-131A</td><td>IR 8547 final; SP 800-131A r3 draft</td><td>2026-10</td><td><a href="https://doi.org/10.6028/NIST.IR.8547" target="_blank" style="color:var(--accent)">↗ NIST</a></td></tr>
+            <tr><td><code>nist_800_131a</code></td><td>NIST Algorithm Transition Timelines</td><td>2026-12-30</td><td>2026-12</td><td><a href="https://csrc.nist.gov/projects/crypto-transitions/timelines" target="_blank" style="color:var(--accent)">↗ NIST</a></td></tr>
             <tr><td><code>bsi_tr02102</code></td><td>BSI TR-02102-1</td><td>2026-01</td><td>2026-01</td><td><a href="https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf" target="_blank" style="color:var(--accent)">↗ BSI</a></td></tr>
             <tr><td><code>ccn_stic_221</code></td><td>CCN-STIC-221</td><td>3.0</td><td>2026-11</td><td><a href="https://www.ccn-cert.cni.es" target="_blank" style="color:var(--accent)">↗ CCN</a></td></tr>
             <tr><td><code>anssi_pg_083</code></td><td>ANSSI-PG-083</td><td>3.00</td><td>2026-03</td><td><a href="https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-mecanismes-crypto-3.00.pdf" target="_blank" style="color:var(--accent)">↗ ANSSI</a></td></tr>

@@ -37,15 +37,16 @@ tool:
 
 | Guideline ID | Standard | Version in tool |
 |---|---|---|
-| `nist_800_131a` | NIST IR 8547 / SP 800-131A | IR 8547 final (2026-10); SP 800-131A r3 draft |
+| `nist_800_131a` | NIST Algorithm Transition Timelines | 2026-12-30 |
 | `bsi_tr02102` | BSI TR-02102-1 and TR-02102-2 | 2026-01 |
 | `ccn_stic_221` | CCN-STIC-221 | 3.0 (2026-11) |
 | `anssi_pg_083` | ANSSI-PG-083 | 3.00 (2026-03) |
 
 A finding names every guideline that raises it. RSA-2048, for example, is **high** for BSI and
-CCN (below their 3000-bit minimum) and **medium** for NIST and ANSSI (usable until 2030).
-ECDSA P-256 is **medium** for BSI and ANSSI, which since 2026-12-18 advise curves of at least
-384 bits as an interim measure.
+CCN (below their 3000-bit minimum) and **medium** for NIST (deprecated after 2028) and ANSSI
+(usable until 2030). ECDSA P-256 is **medium** for NIST, BSI and ANSSI: NIST deprecates curves
+below 384 bits and disallows them after 2027-12-31, and BSI and ANSSI advise at least 384 bits
+as an interim measure. For NIST, an Ed25519 key is also **medium**, and a DSA key **critical**.
 
 A certificate **issued under a P-256 CA key** is a different and more urgent finding (category
 `chain`): the site will stop working for its visitors. It is **high** now and becomes
@@ -415,8 +416,8 @@ CDN note, then each action with:
 | Phase | Horizon | Focus | Regulatory anchor |
 |---|---|---|---|
 | P1 | Now → 6 months | Disable broken crypto: TLS ≤1.1, RC4, DES, NULL, SHA-1 certs, RSA<2048 | Already non-compliant with NIST/BSI/CCN/ANSSI today |
-| P2 | 6 → 18 months | Enable TLS 1.3, ECDHE-only, RSA ≥ 3072 or ECDSA ≥ P-384, HSTS, CAA records | BSI, CCN: RSA ≥ 3000 bits. BSI, ANSSI (Dec 2026): curves ≥ 384 bits |
-| P3 | 12 → 48 months | Deploy ML-KEM hybrid key exchange, plan ML-DSA cert migration, audit app-level crypto | EU roadmap: high risk by end 2030, medium by 2035. NIST IR 8547: classical deprecated after 2030, disallowed after 2035. ENS category ALTA: classical-only until end 2027 |
+| P2 | 6 → 18 months | Enable TLS 1.3, ECDHE-only, RSA ≥ 3072 or ECDSA ≥ P-384, HSTS, CAA records | BSI, CCN: RSA ≥ 3000 bits. NIST, BSI, ANSSI (Dec 2026): curves ≥ 384 bits; smaller disallowed by NIST after 2027 |
+| P3 | 12 → 48 months | Deploy ML-KEM hybrid key exchange, plan ML-DSA cert migration, audit app-level crypto | EU roadmap: high risk by end 2030, medium by 2035. NIST: RSA and curves ≥ 384 bits deprecated after 2028, disallowed after 2032 (planned). ENS category ALTA: classical-only until end 2027 |
 
 > **SCREENSHOT PLACEHOLDER — `15-roadmap-overview.png`**
 > Roadmap view: KPI cards, both charts and the Domain Migration Plans table.

@@ -371,7 +371,8 @@ def p256_ca_finding(certs: list) -> Optional[dict]:
         finding["recommendation"] = (
             "The certificate has no embedded SCTs, so the CA is probably private and "
             "the 2027 browser and Windows dates do not apply. If it is a public CA, "
-            "replace the certificate before 2027-02-23. Plan P-384 or RSA-3072+ CA keys.")
+            "replace the certificate before 2027-02-23. Plan P-384 or RSA-3072+ CA keys: "
+            "NIST disallows new P-256 signatures after 2027-12-31, in private PKIs too.")
     else:
         due = P256_ROOT_DISTRUST if root else P256_CA_DISTRUST
         finding["severity"] = "critical" if _today() >= due else "high"

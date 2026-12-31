@@ -15,7 +15,7 @@ domains are reassessed: read *Upgrade notes*.
 - **ANSSI-PG-083 v3.00** as a fourth guideline (`guidelines/anssi_pg_083.json`), with
   the TLS versions and suites of the ANSSI TLS guide (SDE-NT-35 v1.2) and the notice of
   2026-12-18. Active by default.
-- **ECDSA P-256 certificates**: medium finding for BSI and ANSSI, which since
+- **ECDSA P-256 certificates**: medium finding for NIST, BSI and ANSSI. The last two since
   2026-12-18 advise curves of at least 384 bits as an interim measure. The roadmap has
   a matching step, "Reissue ECDSA certificate with P-384 or larger".
 - **P-256 CA keys.** A certificate issued under an ECDSA P-256 CA key gets a high
@@ -27,8 +27,12 @@ domains are reassessed: read *Upgrade notes*.
   has the step "Replace certificate issued under a P-256 CA key".
 
 ### Changed
-- **NIST**: based on IR 8547 (final, October 2026). All classical public-key
-  algorithms, at any key size, are deprecated after 2030 and disallowed after 2035.
+- **NIST**: based on the transition timelines of 2026-12-30, which replace the dates of
+  IR 8547 and SP 800-131A. Curves below 384 bits are deprecated now and disallowed after
+  2027; RSA and larger curves are deprecated after 2028 and disallowed after 2032 (planned).
+  ECDSA P-256 certificates are now a medium finding for NIST too.
+- **DSA and Ed25519 certificate keys** had no finding. For NIST, DSA is now critical and
+  Ed25519 medium. SHA-1 signatures are disallowed (they were already critical).
 - **CCN-STIC-221 v3.0** (November 2026) replaces the 2023 edition. RSA below 3000 bits
   is a high finding (not accepted since December 2025). TLS 1.2 suites are legacy;
   CBC suites are not in the authorised list.
@@ -49,7 +53,8 @@ domains are reassessed: read *Upgrade notes*.
 - **Roadmap**: hybrid key exchange (and the CDN step) is due by 2027-12-31 instead of
   2028-06-30. That is the date until which CCN-STIC-807 allows classical-only key
   exchange in ENS category ALTA systems. References and advice updated; no step
-  recommends ECDSA P-256 any more.
+  recommends ECDSA P-256 any more. Certificates with a curve below 384 bits are due for
+  replacement by 2027-12-31 at the latest (NIST).
 
 ### Fixed
 - The Group Report counted an average score of exactly 75 as Ready; it is Moderate.

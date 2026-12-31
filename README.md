@@ -27,7 +27,7 @@ PQC-Monitor assesses the cryptographic posture of web services within a sector a
 tracking readiness for Post-Quantum Cryptography (PQC) migration. It provides:
 
 - TLS/certificate discovery and analysis across a list of domains
-- Scoring against NIST IR 8547 / SP 800-131A, BSI TR-02102-1, CCN-STIC-221 and ANSSI-PG-083
+- Scoring against the NIST transition timelines, BSI TR-02102-1, CCN-STIC-221 and ANSSI-PG-083
 - Detection of the post-quantum key-exchange groups a server offers, over HTTPS and
   mail STARTTLS, and of servers that offer one but still select a classical group
   for browsers
@@ -152,7 +152,7 @@ pqc-monitor/
 ├── scripts/                    # Operational scripts — see scripts/README.md
 │
 ├── guidelines/                 # Versioned cryptographic policy rules (JSON)
-│   ├── nist_800_131a.json      # NIST IR 8547 (Oct 2026) / SP 800-131A
+│   ├── nist_800_131a.json      # NIST transition timelines (2026-12-30)
 │   ├── bsi_tr02102.json        # BSI TR-02102-1 (2026-01)
 │   ├── ccn_stic_221.json       # CCN-STIC-221 v3.0 (Nov 2026)
 │   └── anssi_pg_083.json       # ANSSI-PG-083 v3.00 (Mar 2026)
@@ -165,7 +165,7 @@ pqc-monitor/
 │   └── nginx-pqc-monitor.conf  # Sample nginx reverse proxy config
 │
 ├── docs/                       # User manual, DATABASE.md, CBOM algorithm search, presentation
-├── tests/                      # 879 unit tests
+├── tests/                      # 882 unit tests
 └── config/
     └── config.yaml.example     # Annotated configuration template
 ```
@@ -700,7 +700,7 @@ sudo -u pqcmonitor /opt/pqc-monitor/.venv/bin/python3 \
     -m unittest discover -s /opt/pqc-monitor/tests -p 'test_*.py'
 ```
 
-879 tests covering: scoring engine, database layer, guidelines JSON, scanner
+882 tests covering: scoring engine, database layer, guidelines JSON, scanner
 modules, CDN detection, certificate chain validation, cipher enumeration,
 STARTTLS/MX handling, SSL Labs client and sweep, scheduler, DNS status of
 no-TLS domains, trends, CT monitor, roadmap generator, CBOM export,
@@ -717,7 +717,7 @@ the CycloneDX 1.6 and 1.7 schemas. Without it that check is skipped.
 
 | ID | Name | Version | Source |
 |----|------|---------|--------|
-| `nist_800_131a` | NIST IR 8547 / SP 800-131A | IR 8547 final (Oct 2026); SP 800-131A r3 draft (Oct 2024) | [doi.org/10.6028/NIST.IR.8547](https://doi.org/10.6028/NIST.IR.8547) |
+| `nist_800_131a` | NIST Algorithm Transition Timelines (replace the dates of IR 8547 and SP 800-131A) | 2026-12-30 | [csrc.nist.gov](https://csrc.nist.gov/projects/crypto-transitions/timelines) |
 | `bsi_tr02102` | BSI TR-02102-1 and TR-02102-2 | 2026-01 | [bsi.bund.de/TG02102](https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf) |
 | `ccn_stic_221` | CCN-STIC-221 | 3.0 (Nov 2026) | [ccn-cert.cni.es](https://www.ccn-cert.cni.es) |
 | `anssi_pg_083` | ANSSI-PG-083 | 3.00 (Mar 2026), with the notice of 2026-12-18; TLS suites from SDE-NT-35 v1.2 | [cyber.gouv.fr](https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-mecanismes-crypto-3.00.pdf) |

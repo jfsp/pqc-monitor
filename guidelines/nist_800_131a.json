@@ -1,11 +1,11 @@
 {
   "id": "nist_800_131a",
-  "name": "NIST IR 8547 / SP 800-131A",
-  "version": "IR 8547 final (2026-10); SP 800-131A r3 ipd (2024-10)",
-  "published": "2026-10",
-  "source": "https://doi.org/10.6028/NIST.IR.8547",
-  "description": "NIST transition to post-quantum standards (IR 8547) and to stronger algorithms and key lengths (SP 800-131A)",
-  "notes": "IR 8547 (final): every quantum-vulnerable signature and key-establishment scheme (RSA, ECDSA, EdDSA, DH, ECDH), at any key size, is deprecated after 2030 and disallowed after 2035. NIST announced on 2026-12-03 a revised, more aggressive timeline, not yet published. SP 800-131A Rev. 2 (2019) is the final edition in force; Rev. 3 is still a draft (SHA-1 and 224-bit hashes retired by the end of 2030, DSA disallowed for signing). ChaCha20-Poly1305 is not listed: SP 800-52 Rev. 2, section 3.3.1, allows only NIST-approved algorithms.",
+  "name": "NIST Algorithm Transition Timelines",
+  "version": "2026-12-30",
+  "published": "2026-12",
+  "source": "https://csrc.nist.gov/projects/crypto-transitions/timelines",
+  "description": "NIST transition timelines for cryptographic algorithms. They supersede the dates of IR 8547 and SP 800-131A",
+  "notes": "Elliptic curves below 384 bits (P-256, Ed25519) are deprecated now and disallowed for new signatures and keys after 2027-12-31. RSA of at least 2048 bits, P-384, P-521 and Ed448 are deprecated after 2028-12-31 and planned to be disallowed after 2032-12-31. DSA and SHA-1 signatures are disallowed. A disallowed scheme can stay as one input of a hybrid with an approved one such as ML-KEM. NIST may move these dates again. On 2028-01-01 raise ECDSA minimum_bits to 384. ChaCha20-Poly1305 is not listed: SP 800-52 Rev. 2, section 3.3.1, allows only NIST-approved algorithms.",
 
   "tls_versions": {
     "TLSv1.3": {"status": "recommended", "score": 100},
@@ -60,16 +60,22 @@
       "recommended": 3072,
       "deprecated_below": 2048,
       "disallowed_below": 1024,
-      "notes": "All RSA key sizes deprecated after 2030 and disallowed after 2035 (IR 8547 Tables 2 and 4)"
+      "notes": "2048 bits or more: deprecated after 2028, disallowed after 2032 (planned)"
     },
     "DSA": {
-      "status": "disallowed_for_signing",
-      "notes": "DSA disallowed for digital signature generation per r3"
+      "status": "disallowed",
+      "notes": "Disallowed for signing"
     },
     "ECDSA": {
       "minimum_bits": 224,
-      "recommended_curves": ["P-256","P-384","P-521","brainpoolP256r1","brainpoolP384r1"],
-      "deprecated_curves": ["secp192r1","secp160r1"]
+      "recommended_bits": 384,
+      "recommended_curves": ["P-384","P-521"],
+      "deprecated_curves": ["P-224","P-256"],
+      "notes": "Below 384 bits: deprecated since 2026-12-30, disallowed after 2027-12-31"
+    },
+    "ED25519": {
+      "status": "deprecated",
+      "notes": "Disallowed after 2027-12-31"
     },
     "DH": {
       "minimum_acceptable": 2048,
@@ -86,13 +92,13 @@
     "SHA-384":   {"status": "recommended", "score": 100},
     "SHA-256":   {"status": "recommended", "score": 90},
     "SHA-224":   {"status": "deprecated_by_2030", "score": 40},
-    "SHA-1":     {"status": "deprecated_by_2030", "score": 20},
+    "SHA-1":     {"status": "disallowed", "score": 0},
     "MD5":       {"status": "disallowed", "score": 0},
     "MD4":       {"status": "disallowed", "score": 0}
   },
 
   "pqc_algorithms": {
-    "ML-KEM":    {"status": "recommended", "type": "kem", "standard": "FIPS 203", "notes": "ML-KEM-768 is the default parameter set (IR 8547 §4.1.2)"},
+    "ML-KEM":    {"status": "recommended", "type": "kem", "standard": "FIPS 203", "notes": "ML-KEM-768 is the default parameter set"},
     "ML-DSA":    {"status": "recommended", "type": "signature", "standard": "FIPS 204"},
     "SLH-DSA":   {"status": "recommended", "type": "signature", "standard": "FIPS 205"},
     "CRYSTALS-Kyber": {"status": "deprecated_name", "notes": "Now ML-KEM / FIPS 203"},
